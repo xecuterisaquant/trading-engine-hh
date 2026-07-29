@@ -3,9 +3,14 @@
 Design notes, decision records, and interview-defense write-ups for the
 trading_sim project.
 
-Suggested contents as the project grows:
+**Start here: [`STATUS.md`](STATUS.md)** — what is built, the measured numbers, the
+decision index, and the roadmap checklist. It is kept current at the end of every unit
+of work, so it is the fastest way to get oriented.
 
-- `architecture.md` — component diagram + data flow.
+Contents:
+
+- `STATUS.md` — project state, measured results, ADR index, roadmap checklist.
 - `decisions/` — short ADRs (one file per non-trivial design choice, with the
   trade-offs, so each can be defended cold).
 - `benchmarks/` — latency results and methodology.
+- `architecture.md` — component diagram + data flow (planned).
