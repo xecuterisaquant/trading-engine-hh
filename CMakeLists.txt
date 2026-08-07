@@ -144,6 +144,14 @@ if(TRADING_SIM_BUILD_TESTS)
     add_executable(cpp_frame_fuzz_test tests/cpp/test_frame_fuzz.cpp)
     target_link_libraries(cpp_frame_fuzz_test PRIVATE trading_sim_core trading_sim_flags)
     add_test(NAME cpp_frame_fuzz_test COMMAND cpp_frame_fuzz_test)
+
+    # map_order_book.hpp is header-only (the slow, obviously-correct oracle); this
+    # TU exercises add/cancel/best/modify/apply for observable behavior (aggregation,
+    # partial-cancel, level reaping, empty-side nullopt, Fill-is-a-no-op / the F+C
+    # pair per ADR 0024). Distinct exit code per check.
+    add_executable(cpp_map_order_book_test tests/cpp/test_map_order_book.cpp)
+    target_link_libraries(cpp_map_order_book_test PRIVATE trading_sim_core trading_sim_flags)
+    add_test(NAME cpp_map_order_book_test COMMAND cpp_map_order_book_test)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -165,6 +173,19 @@ endif()
 # (it takes a data-file argument); build it to run the ingest stack on real data.
 add_executable(replay_dbn examples/replay_dbn.cpp)
 target_link_libraries(replay_dbn PRIVATE trading_sim_core trading_sim_flags)
+
+# replay_book: drives the MapOrderBook oracle over a real .dbn file (via the fast
+# MmapDbnReader), printing periodic top-of-book snapshots and a running crossed/
+# locked-book smoke count. The first end-to-end proof the book reconstructs a real
+# venue's state. Build in Release for a full-day run. Not a test (takes a data arg).
+add_executable(replay_book examples/replay_book.cpp)
+target_link_libraries(replay_book PRIVATE trading_sim_core trading_sim_flags)
+
+# calibrate_window: drives the oracle over a real .dbn file to measure depth-from-
+# touch, and prints the miss-rate-vs-N curve that sizes the fast book's per-side
+# window (ADR 0010). Measurement instrument, not a test (takes a data arg).
+add_executable(calibrate_window examples/calibrate_window.cpp)
+target_link_libraries(calibrate_window PRIVATE trading_sim_core trading_sim_flags)
 
 # bench_dbn: throughput benchmark for the ingest hot path. Two modes (end-to-end
 # warm-cache vs isolated in-memory framing+decode) whose delta bounds what mmap and
