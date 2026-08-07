@@ -5,7 +5,7 @@
 > re-deriving anything. It is updated at the end of every unit of work — see
 > [Update protocol](#update-protocol) at the bottom.
 >
-> **Last updated:** 2026-07-23 · **at commit:** `4f07cb3` · **branch:** `main` (clean)
+> **Last updated:** 2026-08-07 · **at commit:** `fe1d7ed` · **branch:** `main`
 
 ---
 
@@ -24,8 +24,8 @@ it isn't done.**
 | | |
 |---|---|
 | **Phase complete** | Ingest — built, hardened, benchmarked, fuzzed, merged |
-| **Phase next** | **Limit order book** (the keystone; author hand-writes it) |
-| **Immediate next step** | Review ADRs 0010–0017 together, then author writes the first sub-unit |
+| **Phase in progress** | **Limit order book** (the keystone; author hand-writes it) — map-book oracle written + gated: `add`/`cancel`(by size)/`best`/`modify`/`clear`/`apply` (Fill is a tape no-op). Corrected to the true F+C model: **F is tape, C is the removal event — ADR 0024, superseding 0023.** Window sized from data (**N=128, ADR 0025**). **Reconstructs a full MSFT session (3.52M events, crossed/locked = 0/0, cancel_gone = 0) — the book is seen.** |
+| **Immediate next step** | Build the **fast book** (windowed ring buffer per side, N=128, ADR 0010–0012 + 0025), then differentially test it against the oracle (ADR 0013) |
 | **CI** | Green on Linux + Windows (`.github/workflows/ci.yml`) |
 | **Open branches** | none — single clean `main` |
 
@@ -103,10 +103,11 @@ stream + `failed()` flag · 0020 unsupported DBN version throws at construction 
 **Quality & measurement:** 0008 no-framework tests with exit codes · 0019 benchmark
 methodology · 0022 fuzzing the framer
 
-**Order book (agreed, not yet built):** 0010 windowed ring buffer · 0011 one ring per
-side · 0012 intrusive FIFO + order-id map · 0013 map-book test oracle · 0014 action→book
-mapping and the modify rule · 0015 timestamp/sequence/flags roles · 0017
-queue-position-aware fills
+**Order book:** 0010 windowed ring buffer · 0011 one ring per side · 0012 intrusive FIFO
++ order-id map · 0013 map-book test oracle · 0014 action→book mapping + modify rule (F/C
+rows corrected by 0024) · 0015 timestamp/sequence/flags roles · 0017 queue-position-aware
+fills · 0023 F+C pair, tolerate-and-count *(superseded)* · **0024 F is tape, C is the
+removal event (supersedes 0023)** · **0025 window size calibration (N=128)**
 
 **Scope & data:** 0004 pure C++ core, no Python in core · 0016 data slice (XNAS-ITCH MSFT)
 
@@ -120,6 +121,17 @@ queue-position-aware fills
 
 The axis is **when it's discovered / whether valid output exists to preserve** — *not*
 how frequent the error is.
+
+The **order book** has a sibling axis (ADR 0024), applied to real-data surprises: *soften
+what a correct feed legitimately produces (a cancel of an order that predates our capture
+window); keep loud what only our own bookkeeping drift can cause (over-remove, level
+underflow, dup-add).* Same discipline — classify the condition, don't reflexively assert or
+reflexively swallow. **The cautionary tale:** we first mis-modelled this (ADR 0023) as
+"F reduces the book" and softened ~65k order-gone cancels as feed-legitimate — but tracing
+the feed showed **F is tape and C is the removal event**, so those 65k were the *real
+removals* we were skipping. Corrected, order-gone falls to **0** over a full session and
+the loud invariants stay 0. Lesson: `crossed = 0` is structurally blind to over-removal —
+only per-order conservation / the differential test catches a book that's wrongly *thin*.
 
 ## 6. Roadmap checklist
 
@@ -149,7 +161,23 @@ the engineering checklist only.
 - [ ] Price-level representation (windowed ring buffer, one per side)
 - [ ] Intrusive FIFO per level + order-id → node map
 - [ ] Apply-event loop: add / cancel / modify / trade (ADR 0014)
-- [ ] Map-book oracle + differential test against real data (ADR 0013)
+- [x] Map-book oracle (`core/include/trading_sim/map_order_book.hpp`) — `add` /
+      `cancel`(by size) / `best(Side)` / `modify` / `clear` written + gated; `apply(Event)`
+      dispatch (A/C/M/T/F/R, no `default:` for exhaustiveness; **F and T are tape no-ops, C
+      is the removal event — ADR 0024**). Fully reader-commented (build-in-public). Compiles
+      `/W4 /WX C++23`. CTest `cpp_map_order_book_test` exercises aggregation / partial-cancel
+      / reap / empty-side / all modify cases / **Fill-is-noop / the F+C pair** / all six
+      actions through `apply` — green under Debug **and** Release.
+- [x] Run the oracle over real MSFT MBO (`examples/replay_book.cpp`). First crash was the
+      **F+C pair**; the first fix (ADR 0023) mis-modelled it, and a full-session diagnostic
+      corrected it (**ADR 0024**: F tape / C removal). Result: **3,520,518 events,
+      crossed/locked = 0/0, cancel_gone = 0, clean EOF**.
+- [x] Surface the skip count: `skipped_cancel_gone()` accessor + `replay_book` "book skips"
+      line. Under the corrected model, **0** over the full session (was a misdiagnosed 64,865).
+- [x] Calibrate the ring-buffer window from real data (`examples/calibrate_window.cpp`):
+      near-touch depth saturates ~32 ticks + slide headroom (99.88% of touch jumps ≤ 32) →
+      **N = 128 per side (ADR 0025)**; far field (~35% at ≥ $10.24) → overflow map by design.
+- [ ] Differential test vs the fast book (ADR 0013).
 - [ ] Best-bid/ask + depth queries
 - [ ] Benchmark: ns/event applied, p50/p99
 

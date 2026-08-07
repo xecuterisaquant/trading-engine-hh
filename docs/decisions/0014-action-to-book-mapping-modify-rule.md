@@ -1,9 +1,17 @@
 # ADR 0014 — MBO action→book mapping and the modify priority rule
 
-- **Status:** Accepted — design (not yet implemented; author-written core)
+- **Status:** Accepted — design. **F/C rows corrected by ADR 0024** (see note).
 - **Date:** 2026-06-27
 - **Component:** order book / matching — `core/include/trading_sim/book.hpp`
   (planned); `Action` in `core/include/trading_sim/event.hpp`
+
+> **Correction (ADR 0024).** The **F** and **C** rows below were written before the
+> feed was traced. Real MBO (NASDAQ ITCH via Databento) narrates an execution as an
+> **F+C pair**: **F is a tape print with no book effect** (like T), and the paired
+> **C** is what removes the shares — **C reduces the order by the event's `size`**
+> (a full cancel and a partial reduction are the same op). So F does *not* decrement
+> the resting order, and C is *not* limited to full removes. The **Modify** rule
+> below is unaffected. See ADR 0024 for the measurements.
 
 ## Context
 
