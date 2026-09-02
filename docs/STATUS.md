@@ -25,7 +25,7 @@ it isn't done.**
 |---|---|
 | **Phase complete** | Ingest — built, hardened, benchmarked, fuzzed, merged |
 | **Phase in progress** | **Limit order book** (the keystone; author hand-writes it) — map-book oracle written + gated: `add`/`cancel`(by size)/`best`/`modify`/`clear`/`apply` (Fill is a tape no-op). Corrected to the true F+C model: **F is tape, C is the removal event — ADR 0024, superseding 0023.** Window sized from data (**N=128, ADR 0025**). **Reconstructs a full MSFT session (3.52M events, crossed/locked = 0/0, cancel_gone = 0) — the book is seen.** |
-| **Immediate next step** | Fast book **slide + base≠0 rotate done** (Unit 4, `cpp_book_test` green Debug+Release). **Caveat before trusting it:** the fast book is **unit-tested only, not yet differentially validated** against the oracle, and its **gap ≥ N branch is lossy** — a large gap does a full reset that *drops* resting orders (overflow map is Unit 5). Next: validate the oracle against a golden MBP reference, then differentially test the fast book against it (ADR 0013). Still owed on the fast book: overflow map + far-jump re-anchor (Unit 5). |
+| **Immediate next step** | **Oracle GOLDEN-VALIDATED** (ADR 0027): its settled top-of-book matches Databento `mbp-10` **100.0000%** (1,345,030/1,345,030 batch-final states over the full session) — it is now a trusted ruler. Fast book **slide + base≠0 rotate done** (Unit 4, `cpp_book_test` green). **Next: the differential test** (fast book vs the now-trusted oracle, ADR 0013) — blocked on the fast book's **event-apply driver** (reserved, author writes: out-of-window→slide with the center policy, add/cancel dispatch) and ideally **Unit 5 overflow** (its gap≥N branch is lossy today — drops resting orders). |
 | **CI** | Green on Linux + Windows (`.github/workflows/ci.yml`) |
 | **Open branches** | `feat/fast-book` — fast-book core (Units 1–4) **uncommitted, unit-tested but not yet differentially validated** |
 
@@ -109,13 +109,11 @@ methodology · 0022 fuzzing the framer
 modify rule (F/C rows corrected by 0024) · 0015 timestamp/sequence/flags roles · 0017
 queue-position-aware fills · 0023 F+C pair, tolerate-and-count *(superseded)* · **0024 F is
 tape, C is the removal event (supersedes 0023)** · **0025 window size calibration (N=128)** ·
-**0026 slide re-anchor: center the touch (`base = touch − 63`)**
+**0026 slide re-anchor: center the touch (`base = touch − 63`)** · **0027 golden-validate the
+oracle vs Databento `mbp-10` — 100.0000% at settled book states; the oracle is a trusted ruler**
 
 **⏳ Pending / owed ADRs (decided or measured, not yet written up):**
-- **0027 (proposed) — validate the oracle against a golden MBP-10 reference** before the
-  differential test (the "trust the ruler before measuring" step). Compare our MBO-reconstructed
-  top-of-book + depth against Databento `mbp-10` for the same `XNAS.ITCH` MSFT 2026-05-11
-  session, aligned on `sequence`. Data now on disk (`data/MSFT/…mbp-10.dbn`).
+- *(none currently owed — 0027 is written)*
 
 **Scope & data:** 0004 pure C++ core, no Python in core · 0016 data slice (XNAS-ITCH MSFT)
 
@@ -212,14 +210,15 @@ the engineering checklist only.
         **rare, ~1 per 17,000 events**, validating the windowed design; (3) `resets` (gap ≥ N,
         the ~688-tick outlier) fire 3–6×/session → the **full-reset branch is real**, not
         theoretical. Owed: fold this into a short ADR (0026) when the slide mechanism lands.
-- [ ] **Validate the oracle against a golden reference BEFORE the differential test.** The map
-      book is *trusted, not proven* (only internal `crossed=0`/`locked=0`, which are weak — they
-      can't see over-removal or dropped depth). Plan: compare our MBO-reconstructed top-of-book
-      against Databento's own **`mbp-1` (BBO)** for the *same* `XNAS.ITCH` MSFT 2026-05-11
-      session, aligned on `sequence` — authoritative (same feed, unique correct answer for a
-      deterministic replay), validates ingest+book end-to-end, no runtime dependency. `mbp-10`
-      would also check depth. Do this first, then differential-test the fast book against the
-      now-trusted oracle. (Needs an `mbp-1` pull for 2026-05-11; MBO-only on disk today.)
+- [x] **Validated the oracle against a golden reference (ADR 0027).** `dump_bbo` (C++) emits the
+      oracle's post-event BBO; `tools/golden_diff.py` decodes Databento `mbp-10` for the same
+      session (via the `databento` package) and compares. Aligned on `(ts_recv, sequence)` (no
+      unique key exists; **not** on `action` — mbp-10 rewrites to A/C/T only); empty side via the
+      `INT64_MAX`/0 sentinel. **Result: 100.0000% agreement at settled book states** (1,345,030 /
+      1,345,030 per-`ts_recv` batch-final), 0 unmatched golden rows. The 2.4% per-`(ts_recv,seq)`
+      gap is entirely *intra-batch* snapshot-boundary noise (converges by batch end), not a
+      reconstruction error. **The oracle is now a trusted ruler** — `crossed=0` was blind to a
+      wrong-but-consistent book; this is not.
 - [ ] Intrusive FIFO per level + order-id → node map
 - [ ] Apply-event loop: add / cancel / modify / trade (ADR 0014)
 - [x] Map-book oracle (`core/include/trading_sim/map_order_book.hpp`) — `add` /

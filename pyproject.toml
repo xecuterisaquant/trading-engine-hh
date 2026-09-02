@@ -18,6 +18,10 @@ classifiers = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "ruff", "mypy"]
+# Golden-validation tooling only (tools/golden_diff.py, ADR 0027): Databento's own
+# decoder for the mbp-10 reference feed + pandas for the join. Not needed to build or
+# use the core; decodes a local file, no network/API call.
+validation = ["databento>=0.80", "pandas>=2"]
 
 # --- scikit-build-core: drives the SAME CMakeLists.txt used for standalone builds ---
 [tool.scikit-build]

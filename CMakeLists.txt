@@ -201,6 +201,13 @@ target_link_libraries(calibrate_window PRIVATE trading_sim_core trading_sim_flag
 add_executable(calibrate_slide examples/calibrate_slide.cpp)
 target_link_libraries(calibrate_slide PRIVATE trading_sim_core trading_sim_flags)
 
+# dump_bbo: replays the oracle over a real .dbn MBO file and emits its post-event
+# top-of-book as CSV, so tools/golden_diff.py can validate it against Databento's
+# authoritative mbp-10 feed for the same session (ADR 0027 — "trust the ruler").
+# Not a test (takes a data arg; the validation runs in CI-external tooling).
+add_executable(dump_bbo examples/dump_bbo.cpp)
+target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
+
 # bench_dbn: throughput benchmark for the ingest hot path. Two modes (end-to-end
 # warm-cache vs isolated in-memory framing+decode) whose delta bounds what mmap and
 # a ring buffer could each buy us. Build in Release for meaningful numbers; results
