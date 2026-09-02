@@ -152,6 +152,14 @@ if(TRADING_SIM_BUILD_TESTS)
     add_executable(cpp_map_order_book_test tests/cpp/test_map_order_book.cpp)
     target_link_libraries(cpp_map_order_book_test PRIVATE trading_sim_core trading_sim_flags)
     add_test(NAME cpp_map_order_book_test COMMAND cpp_map_order_book_test)
+
+    # book.hpp is header-only (the fast book — per-side windowed ring buffer). This
+    # TU exercises Unit 1 only: the tick<->slot coordinate layer (to_tick / in_window
+    # / slot_of) at base 0. The ring wrap is unobservable within one window and is
+    # tested in the slide unit instead (see the TU header). Distinct exit code per check.
+    add_executable(cpp_book_test tests/cpp/test_book.cpp)
+    target_link_libraries(cpp_book_test PRIVATE trading_sim_core trading_sim_flags)
+    add_test(NAME cpp_book_test COMMAND cpp_book_test)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -186,6 +194,12 @@ target_link_libraries(replay_book PRIVATE trading_sim_core trading_sim_flags)
 # window (ADR 0010). Measurement instrument, not a test (takes a data arg).
 add_executable(calibrate_window examples/calibrate_window.cpp)
 target_link_libraries(calibrate_window PRIVATE trading_sim_core trading_sim_flags)
+
+# calibrate_slide: drives the oracle over a real .dbn file to measure how often the
+# per-side window must slide vs the re-anchor policy (headroom H), sizing the slide
+# behaviour of ADR 0010 the way calibrate_window sized N. Not a test (takes a data arg).
+add_executable(calibrate_slide examples/calibrate_slide.cpp)
+target_link_libraries(calibrate_slide PRIVATE trading_sim_core trading_sim_flags)
 
 # bench_dbn: throughput benchmark for the ingest hot path. Two modes (end-to-end
 # warm-cache vs isolated in-memory framing+decode) whose delta bounds what mmap and

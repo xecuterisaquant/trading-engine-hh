@@ -5,7 +5,7 @@
 > re-deriving anything. It is updated at the end of every unit of work — see
 > [Update protocol](#update-protocol) at the bottom.
 >
-> **Last updated:** 2026-08-07 · **at commit:** `fe1d7ed` · **branch:** `main`
+> **Last updated:** 2026-09-01 · **at commit:** `db4b055` (+ uncommitted fast-book work) · **branch:** `feat/fast-book`
 
 ---
 
@@ -25,9 +25,9 @@ it isn't done.**
 |---|---|
 | **Phase complete** | Ingest — built, hardened, benchmarked, fuzzed, merged |
 | **Phase in progress** | **Limit order book** (the keystone; author hand-writes it) — map-book oracle written + gated: `add`/`cancel`(by size)/`best`/`modify`/`clear`/`apply` (Fill is a tape no-op). Corrected to the true F+C model: **F is tape, C is the removal event — ADR 0024, superseding 0023.** Window sized from data (**N=128, ADR 0025**). **Reconstructs a full MSFT session (3.52M events, crossed/locked = 0/0, cancel_gone = 0) — the book is seen.** |
-| **Immediate next step** | Build the **fast book** (windowed ring buffer per side, N=128, ADR 0010–0012 + 0025), then differentially test it against the oracle (ADR 0013) |
+| **Immediate next step** | Fast book **slide + base≠0 rotate done** (Unit 4, `cpp_book_test` green Debug+Release). **Caveat before trusting it:** the fast book is **unit-tested only, not yet differentially validated** against the oracle, and its **gap ≥ N branch is lossy** — a large gap does a full reset that *drops* resting orders (overflow map is Unit 5). Next: validate the oracle against a golden MBP reference, then differentially test the fast book against it (ADR 0013). Still owed on the fast book: overflow map + far-jump re-anchor (Unit 5). |
 | **CI** | Green on Linux + Windows (`.github/workflows/ci.yml`) |
-| **Open branches** | none — single clean `main` |
+| **Open branches** | `feat/fast-book` — fast-book core (Units 1–4) **uncommitted, unit-tested but not yet differentially validated** |
 
 ## 3. Component inventory (built & merged)
 
@@ -103,11 +103,19 @@ stream + `failed()` flag · 0020 unsupported DBN version throws at construction 
 **Quality & measurement:** 0008 no-framework tests with exit codes · 0019 benchmark
 methodology · 0022 fuzzing the framer
 
-**Order book:** 0010 windowed ring buffer · 0011 one ring per side · 0012 intrusive FIFO
-+ order-id map · 0013 map-book test oracle · 0014 action→book mapping + modify rule (F/C
-rows corrected by 0024) · 0015 timestamp/sequence/flags roles · 0017 queue-position-aware
-fills · 0023 F+C pair, tolerate-and-count *(superseded)* · **0024 F is tape, C is the
-removal event (supersedes 0023)** · **0025 window size calibration (N=128)**
+**Order book:** 0010 windowed ring buffer *(amended 2026-09-01: base-free `slot = tick &
+(N−1)`, `base` is a range-check only → slide relocates nothing)* · 0011 one ring per side ·
+0012 intrusive FIFO + order-id map · 0013 map-book test oracle · 0014 action→book mapping +
+modify rule (F/C rows corrected by 0024) · 0015 timestamp/sequence/flags roles · 0017
+queue-position-aware fills · 0023 F+C pair, tolerate-and-count *(superseded)* · **0024 F is
+tape, C is the removal event (supersedes 0023)** · **0025 window size calibration (N=128)** ·
+**0026 slide re-anchor: center the touch (`base = touch − 63`)**
+
+**⏳ Pending / owed ADRs (decided or measured, not yet written up):**
+- **0027 (proposed) — validate the oracle against a golden MBP-10 reference** before the
+  differential test (the "trust the ruler before measuring" step). Compare our MBO-reconstructed
+  top-of-book + depth against Databento `mbp-10` for the same `XNAS.ITCH` MSFT 2026-05-11
+  session, aligned on `sequence`. Data now on disk (`data/MSFT/…mbp-10.dbn`).
 
 **Scope & data:** 0004 pure C++ core, no Python in core · 0016 data slice (XNAS-ITCH MSFT)
 
@@ -158,7 +166,60 @@ the engineering checklist only.
 
 ### Phase 2 — Limit order book ⬅ **NEXT** (author hand-writes)
 - [ ] Re-read ADRs 0010–0017 as a set
-- [ ] Price-level representation (windowed ring buffer, one per side)
+- [ ] Price-level representation (windowed ring buffer, one per side) — **in progress**
+      (`core/include/trading_sim/book.hpp`, class template `RingSide<Side>`). CTest
+      `cpp_book_test` green (Debug + Release).
+      - Unit 1 done: the tick↔slot **coordinate layer** — `to_tick` / `in_window`
+        (half-open `[base_, base_+N)`) / `slot_of` (`tick & MASK`, base-free absolute address).
+      - Unit 2 done: **aggregate storage + `add` / `best`**. `add(tick, qty)` deposits into
+        a slot-indexed `std::array<Qty, N> level_` and marks a slot-space occupancy summary
+        (`std::array<uint64_t, N/64> occ_`, two words). `best()` finds the touch in O(1) via a
+        hardware bit-scan (`std::countl_zero` for the highest bid / `std::countr_zero` for the
+        lowest ask, chosen by `if constexpr` on the `Side` template param — option A, side is
+        part of the type), returning `std::optional<TopOfBook>` (empty side → `nullopt`).
+        Occupancy is kept in **slot-space (design α)** so both arrays share one coordinate and
+        every mutation is symmetric; the price is a per-call rotate in `best()` — cheap and
+        cacheable — deferred to the slide unit where `base_ != 0` first makes it necessary and
+        testable. So `best()` is currently correct at `base_ = 0` only, by design. See ADR 0011.
+      - Unit 3 done: **`cancel(tick, qty)`** — add's mirror. Subtracts from `level_[s]`,
+        with two guards add lacks: `assert(q <= level_[s])` (over-cancel would wrap the
+        unsigned `Qty` into phantom liquidity — a desync, so it fails loud like the oracle's
+        over-fill), and it clears the occupancy bit **only when `level_[s]` hits 0** (a level
+        with qty left is still live). Invariant preserved: occupancy bit set ⟺ `level_ > 0`.
+        Clear idiom is `occ_[s>>6] &= ~(uint64_t{1} << (s&63))` — AND with the inverse mask.
+      - Unit 4 done: **`slide(new_base)` + the base≠0 rotate.** `slide` scrolls the window
+        with three branches — no-op; **gap ≥ N → full reset** (bulk `level_ = {}; occ_ = {}`,
+        the disjoint case, ~3–6×/session); **partial → `clear_span(lo,hi)`** over exactly the
+        vacated tick span (up-slide vacates `[base_, new_base)`, down-slide `[new_base+N,
+        base_+N)`), then commit `base_ = new_base`. **Clear-before-commit** and **base-free
+        addressing** mean a slide relocates *nothing* — cost is O(vacated), and clearing the
+        vacated slots is the ghost-order guard (the next tick to reuse a slot must not inherit
+        dead qty). `best()` now rotates `occ_` into offset-space (`rotated_occ()`: 128-bit
+        right-rotate by `base_ & MASK` across the two words, `r≥64`→swap+`r-=64`, UB-safe) so
+        the bit-scan reads ticks in order at any `base_` — still O(1). `cpp_book_test` grew
+        four cases (up-slide, down-slide, gap≥N reset, **ghost-order guard**: tick 138 reuses
+        slot 10 and reads 3 not 103), green Debug+Release. **slide + `best()` are RESERVED —
+        author hand-wrote every line; AI taught/sketched/reviewed and wrote the tests only.**
+      - Deferred to Unit 5: overflow map + far-jump re-anchor (where vacated *non-empty*
+        levels get parked instead of dropped), then the differential test vs the oracle (ADR 0013).
+      - **Slide policy CALIBRATED** (`examples/calibrate_slide.cpp`, companion to
+        `calibrate_window`) over the 2026-05-11 session: swept the re-anchor headroom `H` and
+        counted slides. Clean U-curve, minimized at the **center** — recommend **center the
+        touch on slide: `base = touch − (N/2 − 1)`, same rule both sides** (~204 slides/session
+        at H=64 vs 604–679 at the edges; depth room 63 ≥ 2× the ~32-tick near-touch depth). Key
+        findings: (1) the data is oscillatory not trending at the $1.28 scale, so the bid/ask
+        asymmetry collapses into one symmetric rule — no directional headroom bet; (2) slides are
+        **rare, ~1 per 17,000 events**, validating the windowed design; (3) `resets` (gap ≥ N,
+        the ~688-tick outlier) fire 3–6×/session → the **full-reset branch is real**, not
+        theoretical. Owed: fold this into a short ADR (0026) when the slide mechanism lands.
+- [ ] **Validate the oracle against a golden reference BEFORE the differential test.** The map
+      book is *trusted, not proven* (only internal `crossed=0`/`locked=0`, which are weak — they
+      can't see over-removal or dropped depth). Plan: compare our MBO-reconstructed top-of-book
+      against Databento's own **`mbp-1` (BBO)** for the *same* `XNAS.ITCH` MSFT 2026-05-11
+      session, aligned on `sequence` — authoritative (same feed, unique correct answer for a
+      deterministic replay), validates ingest+book end-to-end, no runtime dependency. `mbp-10`
+      would also check depth. Do this first, then differential-test the fast book against the
+      now-trusted oracle. (Needs an `mbp-1` pull for 2026-05-11; MBO-only on disk today.)
 - [ ] Intrusive FIFO per level + order-id → node map
 - [ ] Apply-event loop: add / cancel / modify / trade (ADR 0014)
 - [x] Map-book oracle (`core/include/trading_sim/map_order_book.hpp`) — `add` /

@@ -1,8 +1,10 @@
 # ADR 0010 — Windowed ring-buffer order book (tick-indexed) + slide mechanics
 
-- **Status:** Accepted — design (not yet implemented; author-written core)
-- **Date:** 2026-06-27
-- **Component:** order book — `core/include/trading_sim/book.hpp` (planned)
+- **Status:** Accepted — **implemented** (author-written core); **amended 2026-09-01**
+  (the slot formula below is superseded — see *Amendment* under Decision).
+- **Date:** 2026-06-27 · **amended:** 2026-09-01
+- **Component:** order book — `core/include/trading_sim/book.hpp`, `RingSide<Side>`
+  (`N = 128`; the design's `WIDTH` is the code's `N`)
 
 ## Context
 
@@ -27,7 +29,7 @@ A **per-side windowed ring buffer**: a fixed-width array of price levels coverin
 `[base, base + WIDTH)` ticks around the current touch, indexed by
 
 ```
-slot = (tick − base) & (WIDTH − 1)      // WIDTH a power of two → mask, not divide
+slot = (tick − base) & (WIDTH − 1)      // ← SUPERSEDED, see Amendment below
 ```
 
 `WIDTH` is a power of two so the modulo is a single-cycle bitmask rather than a
@@ -35,6 +37,38 @@ slot = (tick − base) & (WIDTH − 1)      // WIDTH a power of two → mask, no
 edge, **slide** the window by advancing `base` and reusing the slots that scroll
 off the far side — circular reuse is what makes it a ring rather than a `vector`
 we shift.
+
+### Amendment (2026-09-01) — base-free absolute addressing
+
+The formula above ties a slot to the *relative* position `tick − base`. As built,
+the slot depends on the **tick alone**:
+
+```
+slot = tick & (N − 1)      // N = WIDTH; base does NOT enter the address
+```
+
+`base_` is kept only as a **liveness range-check** — `in_window(t) ≡ base_ ≤ t <
+base_ + N` — never as part of the address. Both formulas give O(1) masked indexing;
+the difference is what a **slide** costs:
+
+- **Relative (`(tick − base) & MASK`):** advancing `base` by `k` changes the slot of
+  *every live order*, so a slide would have to **re-index (move) all of them** — an
+  **O(N) memmove per slide**. That silently contradicts this ADR's own "O(levels
+  vacated)" claim; the two are incompatible.
+- **Base-free (`tick & MASK`):** advancing `base` changes **no** order's slot — each
+  physical slot is permanently time-shared by ticks exactly `N` apart. A slide
+  therefore **relocates nothing**: it only advances `base_` and clears the `k` slots
+  that leave the window. Cost is genuinely **O(vacated)**, as invariant 2 assumes.
+
+So base-free addressing is not a detail — it is *what makes the slide cheap*, and it
+is why invariant 2 (clear-on-slide) is the ghost-order guard: because a slot is reused
+by a tick `N` away, the next tick to occupy a vacated slot inherits stale qty unless
+the slide zeroed it. **The one cost moved elsewhere:** because slot-order no longer
+equals tick-order once `base_ ≠ 0`, `best()` must rotate the occupancy summary into
+offset-space (`tick − base_`) before its bit-scan — a per-*read* O(1) rotate rather
+than a per-*slide* O(N) move. Trading a cost on the frequent path (slide) for one on
+the read is the right side of the deal. The re-anchor *policy* (where to place `base_`
+on a slide) is calibrated separately in **ADR 0026** (center the touch).
 
 **Invariants (each guards against *silent* corruption — no crash, just wrong
 fills):**
@@ -94,3 +128,5 @@ never index the price array — they are handled outside it (ADR 0005).
 - ADR 0011 — one ring per side (not a combined array).
 - ADR 0012 — the intrusive FIFO list living inside each level.
 - ADR 0013 — the map oracle that validates this structure.
+- ADR 0025 — the measured window size (`N = 128`).
+- ADR 0026 — the slide re-anchor policy (center the touch) that chooses `base_`.

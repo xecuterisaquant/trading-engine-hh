@@ -39,17 +39,9 @@
 
 namespace trading_sim {
 
-// Book-domain aliases. They mirror the matching Event field types exactly, so
-// dispatching an Event into the book (see apply) needs zero casts.
-using Price   = std::int64_t;   // nanodollars, as Event::price
-using Qty     = std::uint32_t;  // shares,      as Event::size
-using OrderId = std::uint64_t;  //              as Event::order_id
-
-// One side of the top of book: the best price and the total size resting there.
-struct TopOfBook {
-    Price price;
-    Qty   qty;
-};
+// Price / Qty / OrderId and TopOfBook are the shared book vocabulary; they now
+// live in event.hpp (the header every book includes) so the oracle and the fast
+// book name prices identically. See that header.
 
 // What we remember about a single live order, keyed by id in `orders_`. We keep
 // side+price so cancel/modify can find the exact level to adjust from the id alone

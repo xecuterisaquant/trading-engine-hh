@@ -86,4 +86,24 @@ static_assert(alignof(Event) == 8);
 // Trivially copyable => safe to memcpy in/out of raw buffers (parser fast path).
 static_assert(std::is_trivially_copyable_v<Event>);
 
+// ---------------------------------------------------------------------------
+// Book-domain scalar vocabulary + top-of-book, shared by EVERY book (the map
+// oracle and the ring-buffer fast book). It lives here — the one header both
+// books already include — so the two speak an identical vocabulary and the
+// differential test compares like with like, with no per-book duplication and
+// without one book #including another just to name a price. These alias the
+// matching Event field types exactly, so dispatching an Event into a book needs
+// zero casts. (Tick — a price quantized to whole ticks — is book-specific and
+// stays in book.hpp, since only the ring indexes by it.)
+// ---------------------------------------------------------------------------
+using Price   = std::int64_t;   // nanodollars, as Event::price
+using Qty     = std::uint32_t;  // shares,      as Event::size
+using OrderId = std::uint64_t;  //              as Event::order_id
+
+// One side of the top of book: the best price and the total size resting there.
+struct TopOfBook {
+    Price price;
+    Qty   qty;
+};
+
 }  // namespace trading_sim

@@ -6,13 +6,18 @@ development and validation, bridged by **pybind11**. Built for correctness and
 **defensibility** — every component is designed to be explained and reasoned
 about on a whiteboard, not just to run.
 
-> **Status: v0.0.0 — early build.** The skeleton (build system, C++↔Python
-> binding, CI) is green, and the **market-data ingest layer** has begun: a typed
-> `Event` representation and a validated DBN (Databento MBO) wire parser are landed
-> and unit-tested. The interview-critical core (order book, matching, queue-aware
-> fills) is **deliberately not built yet** — it is hand-written by the author once
-> the data layer that feeds it is solid. See the [Roadmap](#roadmap); how this
-> project is developed — teach-first, core hand-written — is described under
+> **Status: early build, active.** The skeleton (build system, C++↔Python binding,
+> CI) is green. The **market-data ingest layer is complete** — a typed `Event`
+> representation, a validated DBN (Databento MBO) wire parser, and a memory-mapped
+> reader (measured ~2.1× faster than streaming), unit-tested, fuzzed, and
+> benchmarked. The **limit order book is now underway**: a map-based reference
+> ("oracle") that reconstructs a full 3.5M-event MSFT session cleanly, plus the
+> fast cache-conscious book — a per-side windowed ring buffer whose core operations
+> (add/cancel, O(1) best bid/ask, window slide) are **hand-written by the author**
+> and unit-tested. Still ahead: validating the fast book against the oracle
+> (differential test), the matching loop, and the queue-aware fill model. See
+> [`docs/STATUS.md`](docs/STATUS.md) for the live, detailed state; how the project
+> is developed — teach-first, core hand-written — is under
 > [Acknowledgements](#acknowledgements).
 
 ## Vision
@@ -83,8 +88,8 @@ Build / dependency wiring:
                           │  links
             ┌─────────────▼───────────────┐
             │   trading_sim_core (C++)    │   ← pure C++, unit-tested alone
-            │   order book · matching ·   │
-            │   fills  (TODO)             │
+            │   ingest ✓ · order book 🚧 ·│
+            │   matching · fills (planned)│
             └─────────────────────────────┘
 ```
 
@@ -146,22 +151,26 @@ mypy research
 
 ## Roadmap
 
+A high-level view; the live, detailed checklist lives in
+[`docs/STATUS.md`](docs/STATUS.md).
+
 | Phase | Component | Status |
 |-------|-----------|--------|
 | 0  | Repo skeleton, build system, CI, binding | ✅ done |
-| 1  | Market-data (MBO) ingest: typed `Event` + DBN parser | 🚧 in progress |
-| 1  | Limit order book + matching engine | 🔲 planned (author-written) |
-| 1  | Queue-position-aware fill model | 🔲 planned (author-written) |
-| 2A | Latency benchmarking + optimization | 🔲 planned |
-| 2B | Research framework (walk-forward, DSR) + a strategy | 🔲 planned |
-| 3  | Paper deployment + track record | 🔲 planned |
+| 1  | Market-data (MBO) ingest: typed `Event` + DBN parser + mmap reader | ✅ done |
+| 2  | Limit order book: map oracle + fast windowed-ring core | 🚧 in progress |
+| 2  | Matching engine (price-time priority) | 🔲 planned (author-written) |
+| 2  | Queue-position-aware fill model | 🔲 planned (author-written) |
+| 3  | Latency benchmarking + optimization | 🔲 planned |
+| 3  | Research framework (walk-forward, DSR) + a strategy | 🔲 planned |
+| 4  | Paper deployment + track record | 🔲 planned |
 
 ## Acknowledgements
 
 Built with [Claude Code](https://claude.com/claude-code) (Anthropic) as a pair
 programmer and, more importantly, as a **teacher**. The working agreement is
 deliberate and the order matters: Claude explains each concept and its design
-trade-offs *before* any code is written; the interview-critical core — the limit
+trade-offs *before* any code is written; the performance-critical core — the limit
 order book, the matching loop, queue-position and fill logic — is **hand-written
 by me**, with Claude limited to teaching, review, and debugging on those parts;
 and nothing is treated as "done" until I can explain every line cold, unaided.
