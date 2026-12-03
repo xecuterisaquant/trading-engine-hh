@@ -1,43 +1,76 @@
 # trading-sim
 
-A from-scratch trading-systems project: a **C++ limit-order-book matching engine
-and market-data replay simulator**, with a **Python research layer** for strategy
-development and validation, bridged by **pybind11**. Built for correctness and
-**defensibility** — every component is designed to be explained and reasoned
-about on a whiteboard, not just to run.
+**A reusable, institutional-grade backtesting toolkit built on a from-scratch C++
+limit-order-book matching engine.** Market-data replay and the matching core are
+pure C++; a **Python research layer** sits on top via **pybind11**.
 
-> **Status: early build, active.** The skeleton (build system, C++↔Python binding,
-> CI) is green. The **market-data ingest layer is complete** — a typed `Event`
-> representation, a validated DBN (Databento MBO) wire parser, and a memory-mapped
-> reader (measured ~2.1× faster than streaming), unit-tested, fuzzed, and
-> benchmarked. The **limit order book is now underway**: a map-based reference
-> ("oracle") that reconstructs a full 3.5M-event MSFT session cleanly, plus the
-> fast cache-conscious book — a per-side windowed ring buffer whose core operations
-> (add/cancel, O(1) best bid/ask, window slide) are **hand-written by the author**
-> and unit-tested. Still ahead: validating the fast book against the oracle
-> (differential test), the matching loop, and the queue-aware fill model. See
-> [`docs/STATUS.md`](docs/STATUS.md) for the live, detailed state; how the project
-> is developed — teach-first, core hand-written — is under
-> [Acknowledgements](#acknowledgements).
+The goal that shapes every design decision: let anyone run **queue-position-aware,
+maker-style backtests** that are meaningfully more realistic than the L1/L2-only
+approaches most accessible tooling settles for. The difference is the data model —
+the book is reconstructed from real **market-by-order (MBO)** feeds, so the engine
+knows *where in a price level's queue an order actually sits*. A passive fill has to
+be **earned by queue position**, not assumed the moment a price is touched.
+
+**The engineering standard has not moved.** This began as a personal build under one
+rule: every component must be explainable end-to-end on a whiteboard, cold, with no
+notes. That rule still holds and is still enforced component by component. What has
+grown is the **ambition of the audience** — from "a project I can defend" to "a tool
+other people can use" — not the bar for depth, rigour, or defensibility. The
+hand-written, defend-every-line core is the reason the toolkit is worth trusting,
+not a phase it is growing out of.
+
+> **Status: early build, active. The engine is incomplete — this is not yet a usable
+> backtesting toolkit, and the toolkit framing above describes the target, not the
+> current state.** The skeleton (build system, C++↔Python binding, CI) is green. The
+> **market-data ingest layer is complete** — a typed `Event` representation, a
+> validated DBN (Databento MBO) wire parser, and a memory-mapped reader (measured
+> ~2.1× faster than streaming), unit-tested, fuzzed, and benchmarked. The **limit
+> order book is underway**: a map-based reference ("oracle") that reconstructs a full
+> 3.5M-event MSFT session cleanly and is **golden-validated against Databento
+> `mbp-10` at 100.0000%** of settled states (ADR 0027), plus the fast cache-conscious
+> book — a per-side windowed ring buffer whose core operations (add/cancel, O(1) best
+> bid/ask, window slide) and event-apply driver are **hand-written by the author** and
+> unit-tested. The **differential test** against the oracle (ADR 0013) is **wired and
+> running but currently red**: it aborts early on a known gap — the fast book has no
+> overflow map yet, so it drops price levels outside its window. Closing that gap is
+> the active task. Still ahead after it: the matching loop, the queue-aware fill
+> model, and the public backtest API. See [`docs/STATUS.md`](docs/STATUS.md) for the
+> live, detailed state; how the project is developed — teach-first, core hand-written
+> — is under [Acknowledgements](#acknowledgements).
 
 ## Vision
 
-One keystone C++ core serves two stories, then forks:
+One keystone C++ core, built to be reused rather than read once:
 
 ```
-                C++ CORE
-   Limit Order Book + price-time matching engine
-   + market-data replay + queue-aware fills
-                        │
-        ┌───────────────┴────────────────┐
-        ▼                                 ▼
-   HFT FORK                          SYSTEMATIC FORK
-   latency + systems depth          research + validation on top
-        │                                 │
-        └───────────────┬────────────────┘
-                        ▼
-        Paper deployment + honest track record
+                        C++ CORE
+      Limit Order Book + price-time matching engine
+      + MBO market-data replay + queue-aware fills
+                            │
+          ┌─────────────────┴─────────────────┐
+          ▼                                   ▼
+     TOOLKIT SURFACE                    SYSTEMS DEPTH
+  Python API others can                latency + cache
+  point at their own data              + hot-path rigour
+          │                                   │
+          └─────────────────┬─────────────────┘
+                            ▼
+        Maker-style backtests whose fills are earned,
+           not assumed — and defensible end to end
 ```
+
+**Why this exists.** Most accessible backtesting tooling models fills from L1/L2
+snapshots: if the price trades at or through your limit, you filled. For passive,
+maker-side strategies that assumption is the single biggest source of fantasy
+returns — it quietly grants you a fill that, in the real queue, hundreds of orders
+ahead of you would have taken first. Modelling the queue from MBO data is the
+difference between a backtest that flatters a strategy and one that can disappoint
+it honestly.
+
+**Intended audience.** Anyone researching passive or mixed execution who needs fill
+realism they can inspect and argue with. That is a change of audience, not of
+standard: the toolkit is only worth using if its internals hold up to exactly the
+scrutiny they were built for.
 
 ## Design philosophy
 
@@ -47,9 +80,21 @@ One keystone C++ core serves two stories, then forks:
   links it. (This boundary already exists in the skeleton.)
 - **Realistic fills over convenient fills (planned).** Backtests will use
   queue-position-aware fill modeling driven by real market-by-order (MBO) data,
-  not mid-price or parametric approximations.
+  not mid-price or parametric approximations. This is the toolkit's reason to
+  exist, and it is the part not yet built — see the status note above.
+- **Correctness is proven by differential test, not asserted.** The fast book is
+  only "correct" insofar as it matches a slow, obviously-correct map-based oracle
+  event for event — and that oracle is itself golden-validated against the venue's
+  own `mbp-10` book (ADR 0013, ADR 0027). Every performance claim is measured, and
+  the measurement lives in `docs/`.
+- **Reusable means an API and an honest contract, not just working code.** Growing
+  into a toolkit means the surface others point at their own data must be
+  documented, versioned, and clear about what it does *not* model. Scope is allowed
+  to grow; unproven claims are not.
 - **No claim without a defense.** A component is "done" only when its design
-  decisions can be explained end-to-end, cold.
+  decisions can be explained end-to-end, cold. This predates the toolkit framing
+  and outranks it: if a choice cannot be defended, it does not ship, however
+  convenient it would be for the roadmap.
 
 ## Architecture
 

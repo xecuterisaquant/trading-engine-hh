@@ -208,6 +208,14 @@ target_link_libraries(calibrate_slide PRIVATE trading_sim_core trading_sim_flags
 add_executable(dump_bbo examples/dump_bbo.cpp)
 target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
 
+# diff_book: THE differential test (ADR 0013) — pits the fast book (book.hpp)
+# against the golden-validated MapOrderBook oracle over a real .dbn MBO stream,
+# comparing best() on both sides at every event. This is how the fast book earns
+# "correct". Won't compile until book.hpp grows a `Book` type (apply + best +
+# dropped_deep/cancel_gone accessors — see the file header). Not a test (data arg).
+add_executable(diff_book examples/diff_book.cpp)
+target_link_libraries(diff_book PRIVATE trading_sim_core trading_sim_flags)
+
 # bench_dbn: throughput benchmark for the ingest hot path. Two modes (end-to-end
 # warm-cache vs isolated in-memory framing+decode) whose delta bounds what mmap and
 # a ring buffer could each buy us. Build in Release for meaningful numbers; results

@@ -5,19 +5,24 @@
 > re-deriving anything. It is updated at the end of every unit of work — see
 > [Update protocol](#update-protocol) at the bottom.
 >
-> **Last updated:** 2026-09-01 · **at commit:** `db4b055` (+ uncommitted fast-book work) · **branch:** `feat/fast-book`
+> **Last updated:** 2026-09-02 · **at commit:** `66b04be` (+ uncommitted fast-book apply-driver & differential harness) · **branch:** `feat/fast-book`
 
 ---
 
 ## 1. What this is, in one paragraph
 
-A trading-systems project in C++23 (with a Python research layer via pybind11) built to
-be **defended line-by-line**, not merely to work. It ingests real market-by-order data
-(Databento DBN / NASDAQ ITCH), and will grow a limit order book, a matching engine, and
-a queue-position-aware fill model on top. Every non-obvious decision is recorded as an
-ADR in `docs/decisions/`; every performance claim is backed by a benchmark in
-`docs/benchmarks/`. The governing rule: **if it can't be explained on a whiteboard cold,
-it isn't done.**
+A **reusable, institutional-grade backtesting toolkit** in C++23 (with a Python research
+layer via pybind11), built to be **defended line-by-line**, not merely to work. The
+target: queue-position-aware, maker-style backtests that are meaningfully more realistic
+than L1/L2-only approaches, because the book is reconstructed from real market-by-order
+data (Databento DBN / NASDAQ ITCH) and fills are earned by queue position rather than
+assumed from a touched price. It began as a personal learning build; the **audience**
+grew to "a tool others can use", the **standard did not move**. Today the ingest layer
+is complete and the limit order book is in progress; the matching engine, the
+queue-aware fill model, and the public backtest API are still ahead — see §2 for the
+honest position. Every non-obvious decision is recorded as an ADR in `docs/decisions/`;
+every performance claim is backed by a benchmark in `docs/benchmarks/`. The governing
+rule: **if it can't be explained on a whiteboard cold, it isn't done.**
 
 ## 2. Current position
 
@@ -25,9 +30,9 @@ it isn't done.**
 |---|---|
 | **Phase complete** | Ingest — built, hardened, benchmarked, fuzzed, merged |
 | **Phase in progress** | **Limit order book** (the keystone; author hand-writes it) — map-book oracle written + gated: `add`/`cancel`(by size)/`best`/`modify`/`clear`/`apply` (Fill is a tape no-op). Corrected to the true F+C model: **F is tape, C is the removal event — ADR 0024, superseding 0023.** Window sized from data (**N=128, ADR 0025**). **Reconstructs a full MSFT session (3.52M events, crossed/locked = 0/0, cancel_gone = 0) — the book is seen.** |
-| **Immediate next step** | **Oracle GOLDEN-VALIDATED** (ADR 0027): its settled top-of-book matches Databento `mbp-10` **100.0000%** (1,345,030/1,345,030 batch-final states over the full session) — it is now a trusted ruler. Fast book **slide + base≠0 rotate done** (Unit 4, `cpp_book_test` green). **Next: the differential test** (fast book vs the now-trusted oracle, ADR 0013) — blocked on the fast book's **event-apply driver** (reserved, author writes: out-of-window→slide with the center policy, add/cancel dispatch) and ideally **Unit 5 overflow** (its gap≥N branch is lossy today — drops resting orders). |
+| **Immediate next step** | **Fast-book event-apply driver WRITTEN** (hand-written, reserved): `apply_add` / `apply_cancel` on `RingSide` (empty-side first-anchor → deep-drop → leading-slide-before-add; cancel tolerates out-of-window + re-anchors on a receded touch) + a `Book` wrapper that dispatches an Event to the right side. **Differential test WIRED and RUN** (`examples/diff_book.cpp`, ADR 0013) against the golden-validated oracle — and it immediately earned its keep: **aborts at event ~598** on `assert(q <= level_[s])`. Root-caused (empirically, via a SIGABRT culprit dump) to the **known lossiness, not a driver bug**: no overflow map yet, so dropped ticks (deep adds + slide scroll-off) underflow when the window later slides back over them; **centering the touch (ADR 0026) leaves only 63 ticks of depth room below a bid**, so MSFT trips it within the first minutes. **NEXT (tomorrow): build Unit 5 (overflow map + far-jump re-anchor) FIRST, then the test runs clean on a whole book** — deliberately not wiring a throwaway tolerate-hack for a partial book. |
 | **CI** | Green on Linux + Windows (`.github/workflows/ci.yml`) |
-| **Open branches** | `feat/fast-book` — fast-book core (Units 1–4) **uncommitted, unit-tested but not yet differentially validated** |
+| **Open branches** | `feat/fast-book` — fast-book core (Units 1–4) + apply-driver + differential harness **uncommitted; unit-tested, compiles clean, but NOT yet differentially validated** (see next-step: aborts on the Unit-5 lossiness) |
 
 ## 3. Component inventory (built & merged)
 
@@ -198,8 +203,14 @@ the engineering checklist only.
         four cases (up-slide, down-slide, gap≥N reset, **ghost-order guard**: tick 138 reuses
         slot 10 and reads 3 not 103), green Debug+Release. **slide + `best()` are RESERVED —
         author hand-wrote every line; AI taught/sketched/reviewed and wrote the tests only.**
-      - Deferred to Unit 5: overflow map + far-jump re-anchor (where vacated *non-empty*
-        levels get parked instead of dropped), then the differential test vs the oracle (ADR 0013).
+      - **Apply-driver DONE** (Units 1–4 + driver): `apply_add` / `apply_cancel` on
+        `RingSide` and a `Book` wrapper that routes an Event to the correct side. Compiles
+        clean `/W4 /WX`. Hand-written (reserved); window policy from calibrate_slide + ADR 0026.
+      - **Unit 5 — overflow map + far-jump re-anchor — is NEXT (the active blocker).** Vacated
+        *non-empty* levels must be PARKED, not dropped. Without it the differential test aborts
+        (see below): dropped ticks underflow when the window slides back over them. Centering
+        (ADR 0026) leaving only 63 ticks of bid depth room makes it fire within minutes — a
+        real ADR-0026-vs-correctness tension to fold into Unit 5's write-up.
       - **Slide policy CALIBRATED** (`examples/calibrate_slide.cpp`, companion to
         `calibrate_window`) over the 2026-05-11 session: swept the re-anchor headroom `H` and
         counted slides. Clean U-curve, minimized at the **center** — recommend **center the
@@ -237,7 +248,11 @@ the engineering checklist only.
 - [x] Calibrate the ring-buffer window from real data (`examples/calibrate_window.cpp`):
       near-touch depth saturates ~32 ticks + slide headroom (99.88% of touch jumps ≤ 32) →
       **N = 128 per side (ADR 0025)**; far field (~35% at ≥ $10.24) → overflow map by design.
-- [ ] Differential test vs the fast book (ADR 0013).
+- [~] Differential test vs the fast book (ADR 0013) — **harness WIRED and RUN**
+      (`examples/diff_book.cpp`: feeds both books each event, compares `best()` both sides,
+      reports agreement + first divergences + skip counters). Currently RED: aborts at event
+      ~598 on the Unit-5 lossiness (dropped tick's cancel underflows in-window). Runs clean
+      once Unit 5 lands. Has a TEMPORARY SIGABRT culprit-dump (marked, to be removed).
 - [ ] Best-bid/ask + depth queries
 - [ ] Benchmark: ns/event applied, p50/p99
 
