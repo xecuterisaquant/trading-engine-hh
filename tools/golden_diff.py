@@ -66,7 +66,8 @@ def main() -> int:
 
     print(f"golden rows      : {len(rows):,} ({(~rows['found']).sum():,} not found in our dump)")
     print(f"settled rows     : {len(settled):,} ({len(wrong):,} disagree)")
-    print(f"mid-event rows   : {len(unsettled):,} ({(~unsettled['agrees']).sum():,} differ, expected)")
+    differ = (~unsettled["agrees"]).sum()
+    print(f"mid-event rows   : {len(unsettled):,} ({differ:,} differ, expected)")
     if len(wrong):
         print("\nfirst disagreements:")
         print(wrong[[*KEY, *FIELDS, *FIELDS.values()]].head(10).to_string(index=False))
