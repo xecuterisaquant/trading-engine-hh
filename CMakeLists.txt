@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(trading_sim
     VERSION 0.0.0
-    DESCRIPTION "Low-latency trading simulator: C++ core + Python research layer"
+    DESCRIPTION "Order-by-order (L3) backtesting toolkit for US equities"
     LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------

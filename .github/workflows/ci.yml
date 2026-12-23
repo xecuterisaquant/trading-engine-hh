@@ -75,6 +75,6 @@ jobs:
       - name: pytest (imports the compiled binding)
         run: python -m pytest tests/python -v
       - name: ruff
-        run: python -m ruff check research tests
+        run: python -m ruff check tools tests
       - name: mypy
-        run: python -m mypy research
+        run: python -m mypy tools

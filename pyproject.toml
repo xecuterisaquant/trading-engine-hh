@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "trading-sim"
 version = "0.0.0"
-description = "Low-latency trading simulator: C++ core + Python research layer"
+description = "Order-by-order (L3) backtesting toolkit for US equities"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "ruff", "mypy"]
+dev = ["pytest>=7", "ruff", "mypy", "pandas>=2"]
 # Golden-validation tooling only (tools/golden_diff.py, ADR 0027): Databento's own
 # decoder for the mbp-10 reference feed + pandas for the join. Not needed to build or
 # use the core; decodes a local file, no network/API call.
@@ -32,8 +32,8 @@ build.verbose = true
 # separately via CTest (C++) and pytest (Python), and -Werror is relaxed so a
 # stray compiler-version warning can't break an install.
 cmake.args = ["-DTRADING_SIM_BUILD_TESTS=OFF", "-DTRADING_SIM_WERROR=OFF"]
-# Ship the pure-Python research layer in the wheel alongside the extension.
-wheel.packages = ["research"]
+# The compiled module is the whole package for now; there are no pure-Python sources.
+wheel.packages = []
 
 [tool.ruff]
 line-length = 100
