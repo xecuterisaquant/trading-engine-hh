@@ -179,33 +179,33 @@ endif()
 # replay_dbn: end-to-end driver over DbnReader — streams a real .dbn file and
 # reports version, first event, event count, and clean/corrupt end. Not a test
 # (it takes a data-file argument); build it to run the ingest stack on real data.
-add_executable(replay_dbn examples/replay_dbn.cpp)
+add_executable(replay_dbn tools/replay_dbn.cpp)
 target_link_libraries(replay_dbn PRIVATE trading_sim_core trading_sim_flags)
 
 # replay_book: drives the MapOrderBook oracle over a real .dbn file (via the fast
 # MmapDbnReader), printing periodic top-of-book snapshots and a running crossed/
 # locked-book smoke count. The first end-to-end proof the book reconstructs a real
 # venue's state. Build in Release for a full-day run. Not a test (takes a data arg).
-add_executable(replay_book examples/replay_book.cpp)
+add_executable(replay_book tools/replay_book.cpp)
 target_link_libraries(replay_book PRIVATE trading_sim_core trading_sim_flags)
 
 # calibrate_window: drives the oracle over a real .dbn file to measure depth-from-
 # touch, and prints the miss-rate-vs-N curve that sizes the fast book's per-side
 # window (ADR 0010). Measurement instrument, not a test (takes a data arg).
-add_executable(calibrate_window examples/calibrate_window.cpp)
+add_executable(calibrate_window tools/calibrate_window.cpp)
 target_link_libraries(calibrate_window PRIVATE trading_sim_core trading_sim_flags)
 
 # calibrate_slide: drives the oracle over a real .dbn file to measure how often the
 # per-side window must slide vs the re-anchor policy (headroom H), sizing the slide
 # behaviour of ADR 0010 the way calibrate_window sized N. Not a test (takes a data arg).
-add_executable(calibrate_slide examples/calibrate_slide.cpp)
+add_executable(calibrate_slide tools/calibrate_slide.cpp)
 target_link_libraries(calibrate_slide PRIVATE trading_sim_core trading_sim_flags)
 
 # dump_bbo: replays the oracle over a real .dbn MBO file and emits its post-event
 # top-of-book as CSV, so tools/golden_diff.py can validate it against Databento's
 # authoritative mbp-10 feed for the same session (ADR 0027 — "trust the ruler").
 # Not a test (takes a data arg; the validation runs in CI-external tooling).
-add_executable(dump_bbo examples/dump_bbo.cpp)
+add_executable(dump_bbo tools/dump_bbo.cpp)
 target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
 
 # diff_book: THE differential test (ADR 0013) — pits the fast book (book.hpp)
@@ -213,7 +213,7 @@ target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
 # comparing best() on both sides at every event. This is how the fast book earns
 # "correct". Won't compile until book.hpp grows a `Book` type (apply + best +
 # dropped_deep/cancel_gone accessors — see the file header). Not a test (data arg).
-add_executable(diff_book examples/diff_book.cpp)
+add_executable(diff_book tools/diff_book.cpp)
 target_link_libraries(diff_book PRIVATE trading_sim_core trading_sim_flags)
 
 # bench_dbn: throughput benchmark for the ingest hot path. Two modes (end-to-end

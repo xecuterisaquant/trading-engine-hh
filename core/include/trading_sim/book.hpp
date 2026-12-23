@@ -29,7 +29,7 @@
 //     RingSide, plus the Book wrapper that routes an Event to the correct side. All
 //     hand-written; the driver's window policy is grounded in calibrate_slide + the
 //     ADR 0026 centering rule.
-//   * The DIFFERENTIAL TEST (examples/diff_book.cpp, ADR 0013) is now WIRED and RUNS
+//   * The DIFFERENTIAL TEST (tools/diff_book.cpp, ADR 0013) is now WIRED and RUNS
 //     against the golden-validated oracle — but the fast book is NOT yet validated.
 //     It aborts early (event ~598 of the 2026-05-11 session) on assert(q <= level_[s])
 //     in cancel(). That abort is the KNOWN lossiness below surfacing, not a driver bug.

@@ -3,7 +3,7 @@
 - **Status:** Accepted — **validated** (100.0000% at settled book states; see Result)
 - **Date:** 2026-09-01
 - **Component:** order book — `core/include/trading_sim/map_order_book.hpp` (the oracle);
-  tooling `examples/dump_bbo.cpp` + `tools/golden_diff.py`.
+  tooling `tools/dump_bbo.cpp` + `tools/golden_diff.py`.
 
 ## Context
 

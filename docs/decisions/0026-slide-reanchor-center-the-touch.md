@@ -3,7 +3,7 @@
 - **Status:** Accepted — calibrated (implemented in the fast book, `slide()`)
 - **Date:** 2026-09-01
 - **Component:** order book / fast book — `RingSide<Side>::slide` in
-  `core/include/trading_sim/book.hpp`; calibrated by `examples/calibrate_slide.cpp`.
+  `core/include/trading_sim/book.hpp`; calibrated by `tools/calibrate_slide.cpp`.
 
 ## Context
 
