@@ -115,3 +115,9 @@ independent authority.** It is now a trusted ruler for the differential test (00
   snapshots differ.
 - ADR 0016 — the MSFT XNAS-ITCH session validated here.
 - ADR 0010 / 0025 / 0026 — the fast book this oracle will certify.
+
+## Update 2026-12-24
+
+`tools/golden_diff.py` now judges only rows carrying Databento's `F_LAST` flag, which marks the end of an
+exchange event, instead of the last row per `ts_recv`. Mid-event rows are counted but do not affect the result.
+Two sessions pass with no disagreement: MSFT 2026-05-11 (1,344,890 settled rows) and AAL 2026-05-11 (173,944).
