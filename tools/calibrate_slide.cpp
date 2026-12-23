@@ -1,33 +1,8 @@
-// calibrate_slide — measure how often the per-side window must SLIDE over a real
-// session, as a function of the re-anchor policy, so that policy is set from data
-// instead of guessed. Companion to calibrate_window (ADR 0025, which sized N); this
-// sizes the *slide behaviour* of ADR 0010.
+// calibrate_slide <file.dbn> [tick_nanodollars]
 //
-//   calibrate_slide <path/to/file.dbn> [tick_nanodollars]
-//
-// THE MODEL (what a slide policy is). A per-side ring covers ticks [base, base+N).
-// The window is ONE-SIDED: for a bid, best_bid is the HIGH end and resting depth
-// trails DOWNWARD (deeper bids are lower); asks mirror it. So the touch does not
-// sit centred — it sits near the leading edge with depth behind it. The policy's
-// free parameter is H = how many ticks of headroom to leave between the touch and
-// the LEADING edge after a (re)anchor:
-//
-//   bid:  leading edge = top.     touch = base + (N-1-H)   => base = touch-(N-1-H)
-//   ask:  leading edge = bottom.  touch = base + H         => base = touch - H
-//
-// A slide fires when the touch leaves [base, base+N). Then base re-anchors per H.
-//   * Large H  -> lots of room for the touch to run toward the lead before the next
-//                 slide, but only (N-1-H) depth room on the trailing side -> deeper
-//                 resting orders spill outside the window (overflow, ADR 0025).
-//   * Small H  -> plenty of depth room, but the touch bumps the leading edge and
-//                 re-slides on almost every step toward the lead (thrash).
-// The sweep exposes that trade-off on the REAL touch path, so we pick H (and thus
-// the depth-vs-headroom split of N) from measured slide counts, not intuition.
-//
-// This is a MEASUREMENT instrument, not a test: it drives the already-validated
-// MapOrderBook only for an honest best() (the touch); it never mutates the oracle.
-// Correctness of the *slide policy* is a perf property (slide frequency + overflow),
-// not a right/wrong one — any H keeps the book correct as long as base moves enough.
+// Counts how often the fast book's window would have to move over a real session, for different amounts of
+// room left ahead of the best price (H). More room ahead means fewer moves in that direction but less space
+// for the levels behind. ADR 0026 records the choice made from these numbers.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -39,10 +14,8 @@
 
 namespace ts = trading_sim;
 
-// The fast book's per-side window width (ADR 0025). Fixed here; H is what we sweep.
 constexpr std::int64_t N = 128;
 
-// Where base lands so the touch sits H ticks inside the leading edge (see header).
 static std::int64_t anchor_base(ts::Side side, std::int64_t touch, std::int64_t H) {
     return (side == ts::Side::Bid) ? touch - (N - 1 - H) : touch - H;
 }

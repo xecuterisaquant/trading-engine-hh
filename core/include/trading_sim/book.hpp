@@ -1,49 +1,14 @@
 #pragma once
-// ===========================================================================
-// Book — the fast, cache-conscious limit order book (the "fast book").
+// EXPERIMENTAL, not validated. Use MapOrderBook (map_order_book.hpp).
 //
-// Counterpart to MapOrderBook (map_order_book.hpp), the slow-but-obviously-
-// correct oracle. Where the oracle uses two std::maps, this uses a per-side
-// windowed ring buffer of contiguous price levels (ADR 0010, 0011) so the hot
-// operations — best bid/ask, add, cancel — are O(1) with no heap traffic on the
-// hot path. Correctness is proven by DIFFERENTIAL TEST against the oracle: feed
-// both the same event stream, assert their top-of-book agrees at every step
-// (ADR 0013).
+// A faster order book that keeps the 128 price levels nearest the best price in a fixed array per side
+// (ADR 0010, 0011, 0025). Finding the best price and changing a level take constant time without
+// allocating. A level's slot depends only on its price, so moving the window copies nothing; it clears
+// the slots that left.
 //
-// Built AGGREGATE first: a slot holds a level's total qty, exactly what the
-// oracle exposes. That isolates the windowing machinery — the subtle part, where
-// ADR 0010 warns the bugs live — so a red differential test points at the slide
-// logic, not at an intrusive-list pool. The per-level FIFO + order-id map
-// (ADR 0012), needed for queue-position fills, layers in later (Phase 4), when
-// the oracle grows per-order awareness to validate it.
-//
-// The window (ADR 0010, 0025): each side is N = 128 contiguous ticks around the
-// touch. A slot's address depends on the TICK ALONE — `slot = tick & (N-1)` — so
-// sliding relocates nothing; `base` only range-checks which ticks are currently
-// live. A slide advances `base` and clears the slots that scrolled off: O(levels
-// vacated), with circular reuse falling out of the mask for free.
-//
-// STATUS (2026-09-02) — WORK IN PROGRESS, not yet validated:
-//   * Built: the aggregate core (Units 1-4: construct, add/cancel, best(), slide +
-//     base!=0 rotate) AND the event-apply driver — apply_add / apply_cancel on
-//     RingSide, plus the Book wrapper that routes an Event to the correct side. All
-//     hand-written; the driver's window policy is grounded in calibrate_slide + the
-//     ADR 0026 centering rule.
-//   * The DIFFERENTIAL TEST (tools/diff_book.cpp, ADR 0013) is now WIRED and RUNS
-//     against the golden-validated oracle — but the fast book is NOT yet validated.
-//     It aborts early (event ~598 of the 2026-05-11 session) on assert(q <= level_[s])
-//     in cancel(). That abort is the KNOWN lossiness below surfacing, not a driver bug.
-//   * Known lossy branch (the reason it aborts): there is NO overflow map yet. A tick
-//     outside the window is DROPPED — is_deep() adds are dropped-and-counted, and a
-//     gap>=N slide FULL-RESETS (clear()), silently dropping every resting order. When
-//     the window later slides back OVER a dropped tick, that order's Cancel lands
-//     in-window and underflows the level -> the abort. Centering the touch (ADR 0026,
-//     base = touch-63) makes this fire fast: it leaves only 63 ticks of depth room
-//     below a bid, and MSFT swings deeper than that within the first minutes of trading.
-//   * Unit 5 (NEXT): the overflow map + far-jump re-anchor that PARK vacated non-empty
-//     levels instead of dropping them. Once orders stop being lost, the in-window
-//     underflow can't occur and the differential test runs to completion.
-// ===========================================================================
+// Known gap: levels outside the window are dropped, not kept. When the window moves back over one, its
+// cancel removes shares that are not there and an assertion fails. tools/diff_book reaches this early in a
+// real session. The fix is to park those levels in an ordered map.
 
 #include <cassert>
 #include <cstddef>
@@ -57,10 +22,7 @@
 
 namespace trading_sim {
 
-// Price / Qty / OrderId and TopOfBook come from event.hpp — the shared book
-// vocabulary, so this book and the oracle compare like with like in the
-// differential test. Only Tick is book-specific: a price quantized to whole
-// ticks (ADR 0005/0010), the dense integer the ring indexes by.
+// Price in whole ticks.
 using Tick = std::int64_t;   // price / TICK_SIZE — one tick per price level
 
 template<Side S> class RingSide {
@@ -163,33 +125,31 @@ public:
         return cancel_gone_; 
     }
 
-    // Apply one aggregate ADD. Four cases — and the ORDER of the guards is load-bearing.
+    // The order of these checks matters: an empty side has no valid window to compare against.
     void apply_add(Tick t, Qty q){
-        if (empty_side()) {              // first order this side (or right after clear()):
-            slide(anchor(t));            // base_ is stale, so deep-vs-leading can't be judged
-            add(t, q);                   // yet. place the window on t, then add.
+        if (empty_side()) {
+            slide(anchor(t));
+            add(t, q);
             return;
         }
-        if (is_deep(t)) {                // past the window on the DEPTH side. No overflow map
-            ++dropped_deep_;             // yet (Unit 5) -> we can't hold it: drop and count.
-            return;                      // this is the correctness gap the diff test measures.
+        if (is_deep(t)) {                // the known gap: this level is lost
+            ++dropped_deep_;
+            return;
         }
-        if (!in_window(t)){              // not deep, yet outside the window => a new touch past
-            slide(anchor(t));            // the leading edge. re-anchor to admit it -- slide
-        }                                // BEFORE add, or add() asserts on the triggering tick.
-        add(t,q);                        // in-window now: deposit the qty.
+        if (!in_window(t)){              // a new best price beyond the window
+            slide(anchor(t));
+        }
+        add(t,q);
     }
 
-    // Apply one aggregate CANCEL.
     void apply_cancel(Tick t, Qty q){
-        if (!in_window(t)){              // not in our window -- the order was dropped (deep /
-            ++cancel_gone_;              // scroll-off) or pre-dates our view. tolerate + count,
-            return;                      // like the oracle (ADR 0024); cancel() would assert.
+        if (!in_window(t)){
+            ++cancel_gone_;
+            return;
         }
         cancel(t,q);
-        // a cancel can strip the touch level, and the new touch may sit past the trailing
-        // edge (a big gap down). keep the window on the touch. if the side emptied, best() is
-        // nullopt -> leave it; the next add re-anchors via empty_side().
+        // If this emptied the best level, the next one may be outside the window. An empty side is left
+        // alone; the next add places the window.
         auto top = best();
         if (top && !in_window(to_tick(top->price))) {
             slide(anchor(to_tick(top->price)));
@@ -233,15 +193,11 @@ private:
         }
     }
 
-    // Where base_ lands so the window sits on the touch: ADR 0026 centers it (touch at
-    // offset N/2-1), one rule both sides — the data is oscillatory, not trending, so there
-    // is no directional-headroom bet to make.
+    // Centre the window on the best price (ADR 0026).
     Tick anchor(Tick touch) const {
         return (touch - (N/2 - 1));
     }
-    // A tick past the window on the DEPTH side — below a bid's base_, above an ask's top.
-    // Distinct from a leading-edge overshoot (a new, better touch, which slide() admits);
-    // this is a deep resting level that, without the Unit 5 overflow map, we have to drop.
+    // Worse than every price in the window: below it for bids, above it for asks.
     bool is_deep(Tick t) const {
         if constexpr (S == Side::Bid){
             return (t < base_);
@@ -255,16 +211,12 @@ private:
     }
 };
 
-// The two-sided book: owns one ring per side (ADR 0011) and routes each Event to the
-// right one. RingSide<Bid> and RingSide<Ask> are distinct TYPES, so the routing is a
-// real if/else on e.side, not a ternary — nothing can hold "a ring" without committing
-// to a side. apply() dispatches on action first (T/F/R carry side=N), then on side.
+// Bids and asks are different types, so events are routed with an if and not a shared reference.
 class Book {
     RingSide<Side::Bid> bid_;
     RingSide<Side::Ask> ask_;
 public:
-    // No default: — a scoped-enum switch that covers every action keeps the /W4 /WX
-    // exhaustiveness check, so a future 7th Action left unhandled fails the build.
+    // No default: an unhandled new Action should fail the build.
     void apply (const Event& e){
         switch (e.action) {
             case Action::Trade:              // tape only, no book change (ADR 0024)
@@ -297,13 +249,10 @@ public:
         }
     }
 
-    // Top of book for one side (ternary is fine here: both arms are optional<TopOfBook>).
     std::optional<TopOfBook> best(Side s) const{
         return s == Side::Bid ? bid_.best() : ask_.best();
     }
-    // Observability: session totals of the two tolerated losses, summed over both sides.
-    // dropped_deep = deep adds we couldn't hold (no overflow map); cancel_gone = cancels
-    // of orders already gone from the window. Both are 0 once Unit 5 lands.
+    // Both are zero only when no level was lost.
     std::uint64_t dropped_deep() const {
         return bid_.dropped_deep() + ask_.dropped_deep();
     }

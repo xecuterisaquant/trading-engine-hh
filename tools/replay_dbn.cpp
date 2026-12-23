@@ -1,14 +1,6 @@
-// replay_dbn — a tiny driver over DbnReader: point it at a plain .dbn file and it
-// streams the whole thing through the ingest stack, reporting the DBN version, the
-// first decoded Event, the total MBO event count, and whether the stream ended
-// cleanly or on a corrupt frame.
+// replay_dbn <file.dbn>
 //
-// This is the end-to-end proof that the ingest units compose on REAL data (not the
-// hand-built byte streams the unit tests use). It doubles as an inspection tool.
-//
-//   replay_dbn <path/to/file.dbn>
-//
-// (Feed it a *decompressed* .dbn; zstd handling is a later layer.)
+// Reads a decompressed .dbn file and prints its version, first event, counts, and how it ended.
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -41,8 +33,6 @@ int main(int argc, char** argv) {
 
         std::printf("total events: %zu\n", count);
 
-        // Observability: report the framed/emitted/skipped breakdown, not just the
-        // emitted count — silent drops are invisible without this.
         const trading_sim::IngestStats& st = reader.stats();
         std::printf("stats        : records=%llu events=%llu "
                     "skip_non_mbo=%llu skip_malformed=%llu\n",

@@ -1,31 +1,8 @@
-// calibrate_window — size the fast book's per-side window (N) from real data.
+// calibrate_window <file.dbn> [tick_nanodollars]
 //
-//   calibrate_window <path/to/file.dbn> [tick_nanodollars]
-//
-// The fast book (ADR 0010-0012) replaces the oracle's std::map with a flat array
-// of N contiguous price levels per side (O(1), cache-friendly), plus a std::map
-// "overflow" for the rare order that lands outside that window. Choosing N well is
-// the whole game, and N is a MEASURED number, not a guess.
-//
-// A first cut asked "what N covers X% of ALL events?" and got a nonsense answer,
-// because order traffic is BIMODAL: a near-touch population (the hot path) and a
-// huge far-field population — real orders parked from $0.0001 to $199,999 (stubs,
-// deep pegs, way-off limits). Those far orders arrive OUTSIDE any sane window,
-// live in the overflow map, and are cancelled from it; they never touch the ring
-// BY DESIGN. Counting them against N is the wrong question.
-//
-// So we measure the two forces that PHYSICALLY set N, separately:
-//
-//   1. NEAR-TOUCH DEPTH — the depth-from-touch histogram, printed fine near zero,
-//      so the near-touch mode (where in-window activity actually lives) is visible
-//      and distinct from the far-field floor. This is the depth the ring must hold.
-//   2. TOUCH-JUMP SIZE — when best() moves, how many ticks does it jump between
-//      consecutive events? This is slide headroom: how far the window must re-base
-//      in one step (and how empty the levels it slides past must be).
-//
-// N ~= near-touch depth + slide headroom, each read off its own curve. We drive the
-// already-validated MapOrderBook only for an honest best(); the oracle is unchanged.
-// Prices are integer nanodollars (1e-9 USD).
+// Measures how wide the fast book's window should be. Most orders sit near the best price, but some are
+// placed far away and would distort a simple percentile, so two things are measured separately: how deep the
+// near orders go, and how far the best price jumps in one step. ADR 0025 records the result, 128 ticks.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -43,21 +20,16 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: %s <file.dbn> [tick_nanodollars]\n", argv[0]);
         return 2;
     }
-    // Tick = the smallest increment this instrument's price can move by. US equities
-    // over $1 trade in 1-cent ticks; a cent is 1e7 nanodollars. A wrong tick corrupts
-    // the depth math silently, so it's an explicit knob, defaulting to one cent.
+    // US stocks above $1 move in cents.
     const std::int64_t tick =
         (argc >= 3) ? std::strtoll(argv[2], nullptr, 10) : 10'000'000LL;
 
-    // Depth-from-touch histogram: buckets [0..DCAP-1] exact, [DCAP] = ">= DCAP" (the
-    // far field collapsed into one bin so a $199,999 quote can't size the array).
+    // The last bucket holds everything at or beyond DCAP.
     constexpr std::size_t DCAP = 1024;   // $10.24 band at a 1-cent tick
     std::vector<std::uint64_t> depth_hist(DCAP + 1, 0);
     std::uint64_t measured = 0, no_touch = 0;
     std::int64_t  max_depth = -1;
 
-    // Touch-jump histogram: how far best() moves when it moves at all. Same shape;
-    // touch moves are small so a tighter cap suffices.
     constexpr std::size_t JCAP = 256;    // $2.56 of one-step move at a 1-cent tick
     std::vector<std::uint64_t> jump_hist(JCAP + 1, 0);
     std::uint64_t touch_moves = 0;
