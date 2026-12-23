@@ -1,32 +1,12 @@
-# data/
+# Market data
 
-This directory is **gitignored** (see `.gitignore`) — only this README is tracked.
-Market data is large and may be licensed, so it never enters version control.
+Nothing here is tracked by git except this file. Market data is licensed, so it cannot be shared in this repo.
 
-## What goes here
+The tools read order-by-order (`mbo`) files from [Databento](https://databento.com), dataset `XNAS.ITCH`:
 
-Equities market-by-order (MBO) / limit-order-book data:
+1. Create an account and request one stock for one day: schema `mbo`, encoding DBN, split by day.
+2. For the book check, request schema `mbp-10` for the same stock and day.
+3. Save the files in a folder per stock, for example `data/MSFT/`.
+4. Decompress them: `zstd -d file.dbn.zst`.
 
-- **NASDAQ TotalView-ITCH** — raw exchange feed (`.itch` / `.gz`).
-- **Databento MBO** — normalized market-by-order (`.dbn` / `.dbn.zst`).
-
-## How to get it
-
-1. **Databento** (recommended for getting started):
-   - Sign up at <https://databento.com> and create an API key.
-   - Pull a sample, e.g. one symbol / one session of `XNAS.ITCH` MBO.
-   - Store the key in an env var (never commit it): `DATABENTO_API_KEY=...`.
-
-2. **NASDAQ ITCH sample files**:
-   - Historical ITCH 5.0 samples are published by NASDAQ; download and drop the
-     `.gz` here.
-
-## Layout (suggested)
-
-```
-data/
-├── raw/        # untouched downloads (itch/dbn)
-└── processed/  # parsed/normalized intermediates
-```
-
-Keep raw and processed separate so you can always re-derive processed from raw.
+If you use the Databento API, keep the key in the `DATABENTO_API_KEY` environment variable.
