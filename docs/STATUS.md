@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-24.
+Last updated 2026-12-25.
 
 ## 1. What is built
 
@@ -17,13 +17,12 @@ Headers are in `core/include/trading_sim/`.
 ## 2. Current position
 
 Next is queue position for simulated orders, built on the reference book. The fast book waits until a benchmark
-shows it is needed: the reference book replays a full MSFT session of 3.5 million events in about 1.2 seconds.
+shows it is needed: the reference book replays a full MSFT session of 3.5 million events in about 0.7 seconds.
 
 ## 3. Known gaps
 
-- **Release builds do not check the book's consistency.** The reference book uses `assert`, which Release builds
-  remove. A cancel larger than the order would then corrupt the book silently. This must become a real error
-  before anything is built on top.
+- The total at one price level is a 32-bit number and is not checked for overflow.
+- Some C++ tests write fixed file names to the temp folder, so two test runs at once can fail.
 - The fast book loses price levels outside its window, so `tools/diff_book` stops early on a real session.
 - Only DBN version 1 is accepted, and files must be decompressed first.
 - One stock per file.
@@ -42,7 +41,7 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 
 ## 5. What comes next
 
-- [ ] Make book consistency errors real errors in every build
+- [x] Make book consistency errors real errors in every build ([0028](decisions/0028-impossible-events-stop-the-replay.md))
 - [ ] Queue position for simulated orders
 - [ ] Fill rules, including partial fills ([0017](decisions/0017-queue-position-aware-fills.md))
 - [ ] Order and data latency
@@ -82,6 +81,7 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 | [0025](decisions/0025-window-size-calibration-n128.md) | Sizing the ring-buffer window (N = 128) from measured data |  |
 | [0026](decisions/0026-slide-reanchor-center-the-touch.md) | Slide re-anchor policy: center the touch |  |
 | [0027](decisions/0027-golden-validation-oracle-vs-mbp10.md) | Golden-validate the map-book oracle against Databento mbp-10 |  |
+| [0028](decisions/0028-impossible-events-stop-the-replay.md) | Impossible events stop the replay |  |
 
 ## 7. Keeping this current
 

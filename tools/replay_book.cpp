@@ -69,9 +69,9 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(crossed),
                     static_cast<unsigned long long>(locked));
 
-        std::printf("book skips     : cancel_gone=%llu   "
-                    "(pre-window cancels; tolerated, see ADR 0024)\n",
-                    static_cast<unsigned long long>(book.skipped_cancel_gone()));
+        std::printf("unknown orders : %llu   "
+                    "(skipped; expected only if the file starts mid-session)\n",
+                    static_cast<unsigned long long>(book.skipped_unknown()));
 
         const ts::IngestStats& st = reader.stats();
         std::printf("ingest stats   : records=%llu events=%llu "
