@@ -43,4 +43,3 @@ of failure as a silently-dropped check anywhere else in the codebase.
 
 ## Related
 
-- `docs/interview-cheatsheet.md` — the `assert`/`NDEBUG` one-liner.

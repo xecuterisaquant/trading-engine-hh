@@ -60,7 +60,6 @@ the fields it transforms (`action`, `side`) and converts **field by field**.
   copy would land bytes in the wrong fields. The conversion *must* be field-by-
   field — which is exactly where validation naturally lives.
 
-> Interview one-liner: see `docs/interview-cheatsheet.md`.
 
 ## Related
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted — calibration (feeds the fast book, ADR 0010–0012, not yet built)
 - **Date:** 2026-08-07
-- **Component:** order book / fast book — `examples/calibrate_window.cpp` (the
+- **Component:** order book / fast book — `tools/calibrate_window.cpp` (the
   instrument); the windowed ring buffer it sizes (ADR 0010).
 
 ## Context

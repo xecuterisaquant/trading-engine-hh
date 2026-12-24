@@ -1,175 +1,80 @@
 # trading-sim
 
-A from-scratch trading-systems project: a **C++ limit-order-book matching engine
-and market-data replay simulator**, with a **Python research layer** for strategy
-development and validation, bridged by **pybind11**. Built for correctness and
-**defensibility** — every component is designed to be explained and reasoned
-about on a whiteboard, not just to run.
+[![CI](https://github.com/xecuterisaquant/trading-engine-hh/actions/workflows/ci.yml/badge.svg)](https://github.com/xecuterisaquant/trading-engine-hh/actions/workflows/ci.yml)
 
-> **Status: v0.0.0 — early build.** The skeleton (build system, C++↔Python
-> binding, CI) is green, and the **market-data ingest layer** has begun: a typed
-> `Event` representation and a validated DBN (Databento MBO) wire parser are landed
-> and unit-tested. The interview-critical core (order book, matching, queue-aware
-> fills) is **deliberately not built yet** — it is hand-written by the author once
-> the data layer that feeds it is solid. See the [Roadmap](#roadmap); how this
-> project is developed — teach-first, core hand-written — is described under
-> [Acknowledgements](#acknowledgements).
+An open-source toolkit for backtesting on order-by-order (L3) US equities data, in C++ with a Python interface.
 
-## Vision
+When you place a limit order, you join a queue. Whether you trade depends on how many shares are ahead of
+you. Price-level data hides that, so most backtests have to guess it. Order-by-order data shows every order,
+so your place among the displayed orders can be counted.
 
-One keystone C++ core serves two stories, then forks:
+**Status: early.** Reading data and rebuilding the order book work and are checked against real data. Queue
+tracking, fills, latency and the Python interface are not built yet, so you cannot run a backtest with this today.
 
-```
-                C++ CORE
-   Limit Order Book + price-time matching engine
-   + market-data replay + queue-aware fills
-                        │
-        ┌───────────────┴────────────────┐
-        ▼                                 ▼
-   HFT FORK                          SYSTEMATIC FORK
-   latency + systems depth          research + validation on top
-        │                                 │
-        └───────────────┬────────────────┘
-                        ▼
-        Paper deployment + honest track record
-```
+## What works
 
-## Design philosophy
+| Piece | Evidence |
+|---|---|
+| Reading Databento MBO files (DBN version 1) | Unit tests, a fuzz test, and a [benchmark](docs/benchmarks/baseline.md): about 53 million events per second, memory-mapped, on one desktop |
+| Rebuilding the order book | Best bid and ask, price and size, equal Databento's own `mbp-10` book at every settled moment of two full sessions: MSFT (1,344,890) and AAL (173,944), 2026-05-11 |
 
-- **Pure C++ core, isolated from Python.** The core is a standalone static
-  library with *no* Python dependency, so it can be unit-tested and
-  latency-benchmarked in isolation. The pybind11 module is a separate target that
-  links it. (This boundary already exists in the skeleton.)
-- **Realistic fills over convenient fills (planned).** Backtests will use
-  queue-position-aware fill modeling driven by real market-by-order (MBO) data,
-  not mid-price or parametric approximations.
-- **No claim without a defense.** A component is "done" only when its design
-  decisions can be explained end-to-end, cold.
+## What comes next
 
-## Architecture
+1. Queue position for simulated orders
+2. Fill rules, including partial fills
+3. Order and data latency
+4. Python: step through a day, get book features as tables, ask when an order would have filled, run a strategy
+5. A report on where a strategy breaks as latency, size and queue position change
+6. A measurement of how far price-level (L2) queue estimates are from the L3 answer
 
-```
-trading-sim/
-├── core/                 # C++ core (pure C++, no Python)
-│   ├── include/          #   public headers (trading_sim/…)
-│   ├── src/              #   implementation
-│   └── bindings/         #   pybind11 ONLY — the C++↔Python boundary, isolated here
-├── research/             # Python research layer
-│   ├── strategies/       #   trading strategies
-│   ├── signals/          #   signal / feature generation
-│   └── backtest/         #   backtest harness that drives the core
-├── tests/
-│   ├── cpp/              #   CTest unit tests for the core
-│   └── python/           #   pytest (imports the compiled binding)
-├── data/                 # gitignored market data (see data/README.md to obtain)
-├── docs/                 # design notes / ADRs
-├── CMakeLists.txt        # single source of truth for the C++ build
-├── pyproject.toml        # scikit-build-core drives CMake on `pip install`
-└── .github/workflows/    # CI: build, ctest, pytest, clang-tidy, ruff, mypy
-```
-
-Build / dependency wiring:
-
-```
-            ┌─────────────────────────────┐
-            │   research/  (Python)       │
-            │   signals · strategies ·    │
-            │   backtest                  │
-            └─────────────┬───────────────┘
-                          │  import trading_sim
-            ┌─────────────▼───────────────┐
-            │   core/bindings (pybind11)  │   ← only place Python meets C++
-            └─────────────┬───────────────┘
-                          │  links
-            ┌─────────────▼───────────────┐
-            │   trading_sim_core (C++)    │   ← pure C++, unit-tested alone
-            │   order book · matching ·   │
-            │   fills  (TODO)             │
-            └─────────────────────────────┘
-```
+See [docs/STATUS.md](docs/STATUS.md) for detail and known gaps.
 
 ## Build
 
-**Requirements:** a C++23 toolchain, CMake ≥ 3.20 + Ninja, and Python ≥ 3.10
-(developed on 3.14).
-
-> **Windows/MSVC:** run every build from a Visual Studio developer shell
-> (`vcvars64.bat`) so `cl`, `cmake`, and `ninja` are on `PATH`. The project is
-> built and verified with MSVC 19.5x (VS Build Tools), which is ABI-matched to the
-> MSVC-built CPython it binds against.
-
-### C++ core + tests (standalone CMake)
+You need a C++23 compiler, CMake 3.20 or later, and Python 3.10 or later with `pybind11`.
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
+pip install pybind11
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-### Python package (builds the C++ core + binding via scikit-build-core)
+CI runs this on Linux (GCC) and Windows (Visual Studio). `pip install .` builds the Python module, which for
+now only confirms that the build works.
+
+## Try it on real data
+
+Market data is not included. [data/README.md](data/README.md) explains how to get a file. Decompress it, then:
 
 ```bash
-pip install .
-python -c "import trading_sim; print(trading_sim.ping())"
-pytest tests/python
+build/Release/replay_book data/MSFT/xnas-itch-20260511.mbo.dbn
 ```
 
-For an editable dev install (Python-side edits picked up immediately; re-run
-after C++ changes to rebuild the extension):
+On Linux the programs are in `build/`. To repeat the book check, see [tools/golden_diff.py](tools/golden_diff.py).
 
-```bash
-pip install --no-build-isolation -Cbuild-dir=build/skbuild -e .
-```
+## Layout
 
-> Avoid scikit-build-core's `-Ceditable.rebuild=true` on Windows/MSVC: it shells
-> out to `cmake` on *every import*, which fails unless every `python` invocation
-> runs inside the VS developer shell. The plain editable install above imports
-> from any shell.
+| Folder | Contents |
+|---|---|
+| `core/` | The C++ library, and its Python binding in `core/bindings/` |
+| `tools/` | Programs that replay, check and measure real data |
+| `tests/` | C++ and Python tests |
+| `bench/`, `fuzz/` | Benchmark and optional Clang fuzzer |
+| `docs/decisions/` | Why each significant choice was made |
 
-### Lint + types
+## Limits
 
-```bash
-ruff check research tests
-mypy research
-```
+- Displayed orders only. Hidden orders are not in the feed.
+- One exchange at a time. US stocks trade on many, and a Nasdaq file shows only Nasdaq.
+- Replayed history does not react to your orders.
+- `core/include/trading_sim/book.hpp` is an unfinished faster order book. Use `map_order_book.hpp`.
 
-## How the build is wired (the 30-second interview answer)
+## Contributing
 
-- **One CMake source of truth.** `CMakeLists.txt` defines a pure-C++ static lib
-  (`trading_sim_core`), a pybind11 module (`trading_sim`) that links it, and a
-  CTest target. `scikit-build-core` (via `pyproject.toml`) drives that *same*
-  CMake for `pip install`, so there's no second build description to maintain.
-- **Clean Python boundary.** Only `core/bindings/` includes Python; the core has
-  no interpreter dependency and is tested on its own.
-- **Portable optimizer flags.** Release uses `-O3 -march=native` on GCC/Clang and
-  the MSVC analogues (`/O2 /arch:AVX2`), selected in CMake.
-
-## Roadmap
-
-| Phase | Component | Status |
-|-------|-----------|--------|
-| 0  | Repo skeleton, build system, CI, binding | ✅ done |
-| 1  | Market-data (MBO) ingest: typed `Event` + DBN parser | 🚧 in progress |
-| 1  | Limit order book + matching engine | 🔲 planned (author-written) |
-| 1  | Queue-position-aware fill model | 🔲 planned (author-written) |
-| 2A | Latency benchmarking + optimization | 🔲 planned |
-| 2B | Research framework (walk-forward, DSR) + a strategy | 🔲 planned |
-| 3  | Paper deployment + track record | 🔲 planned |
-
-## Acknowledgements
-
-Built with [Claude Code](https://claude.com/claude-code) (Anthropic) as a pair
-programmer and, more importantly, as a **teacher**. The working agreement is
-deliberate and the order matters: Claude explains each concept and its design
-trade-offs *before* any code is written; the interview-critical core — the limit
-order book, the matching loop, queue-position and fill logic — is **hand-written
-by me**, with Claude limited to teaching, review, and debugging on those parts;
-and nothing is treated as "done" until I can explain every line cold, unaided.
-
-The AI compressed the learning curve on low-latency C++ and market-data
-internals. The design decisions, and the understanding behind them, are my own —
-which is the entire point of the project.
+See [CONTRIBUTING.md](CONTRIBUTING.md). This project is built with help from
+[Claude Code](https://claude.com/claude-code); whoever opens a pull request must be able to explain it.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

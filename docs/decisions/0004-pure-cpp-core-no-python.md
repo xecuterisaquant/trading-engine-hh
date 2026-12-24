@@ -38,4 +38,3 @@ is linked by the separate `trading_sim` pybind module.
 
 ## Related
 
-- `docs/interview-cheatsheet.md` — the boundary one-liner.
