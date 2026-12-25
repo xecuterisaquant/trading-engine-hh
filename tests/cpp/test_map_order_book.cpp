@@ -3,12 +3,9 @@
 // compiles out under NDEBUG), each failing check returns a distinct exit code so
 // a red CTest names the broken line.
 //
-// What this TU proves is *observable behavior* — that a sequence of book events
-// leaves best-bid/ask at the right price and aggregate qty, and that emptied
-// levels are reaped rather than reported as a zombie top-of-book. It runs in both
-// Debug and Release: the oracle's internal assert()s are Debug-only tripwires for
-// programmer error (over-remove, dup-add, modify-to-zero); Release correctness of
-// the fast book is proven separately, differentially, against this oracle.
+// What this proves: a sequence of events leaves the best bid and ask at the right price
+// and size, emptied levels disappear, and impossible events are rejected in every build
+// without changing the book (ADR 0028).
 //
 // The book model (ADR 0024): the feed narrates an execution as an F+C pair sharing
 // a sequence number. F is a tape print with NO book effect (like Trade); the paired
@@ -19,10 +16,26 @@
 // map_order_book.hpp is header-only; linking trading_sim_core provides the include
 // path (and event.hpp, for Side).
 #include <optional>
+#include <stdexcept>
+#include <string>
 
 #include "trading_sim/map_order_book.hpp"
 
 namespace ts = trading_sim;
+
+// True if `action` throws, naming order 1, and leaves `book` with 50 shares bid at 100.
+template <typename Action>
+static bool rejected_unchanged(ts::MapOrderBook& book, Action action) {
+    try {
+        action();
+        return false;
+    } catch (const std::runtime_error& e) {
+        const auto bid = book.best(ts::Side::Bid);
+        return std::string(e.what()).find("order 1:") != std::string::npos
+            && bid && bid->price == 100 && bid->qty == 50
+            && !book.best(ts::Side::Ask);
+    }
+}
 
 int main() {
     ts::MapOrderBook book;
@@ -148,6 +161,32 @@ int main() {
     // R -> clear, wipes everything -> both sides empty.
     d.apply(ev(ts::Action::Clear, ts::Side::None, 0, 0, 0));
     if (d.best(ts::Side::Ask)) return 19;
+
+    // --- impossible events are rejected, in Release too, and change nothing --
+    ts::MapOrderBook b;
+    b.add(1, ts::Side::Bid, 100, 50);
+    if (!rejected_unchanged(b, [&] { b.cancel(1, 80); })) return 20;                      // more than rests
+    if (!rejected_unchanged(b, [&] { b.add(1, ts::Side::Ask, 101, 10); })) return 21;     // id already live
+    if (!rejected_unchanged(b, [&] { b.modify(1, 0, 100); })) return 22;                  // to nothing
+
+    // The rejected calls must not have touched the order either: it still cancels cleanly.
+    b.cancel(1, 50);
+    if (b.best(ts::Side::Bid)) return 23;
+
+    // An add that is itself invalid leaves no order behind, so the id can still be used.
+    b.add(2, ts::Side::Bid, 100, 50);
+    if (!rejected_unchanged(b, [&] { b.add(1, ts::Side::None, 100, 10); })) return 24;    // no side
+    if (!rejected_unchanged(b, [&] { b.add(1, ts::Side::Bid, 100, 0); })) return 25;      // no shares
+    b.add(1, ts::Side::Ask, 101, 10);
+
+    // --- orders we never saw: skipped and counted, not an error --------------
+    ts::MapOrderBook u;
+    u.add(1, ts::Side::Bid, 100, 50);
+    u.cancel(7, 10);
+    u.modify(8, 10, 100);
+    if (u.skipped_unknown() != 2) return 26;
+    bb = u.best(ts::Side::Bid);
+    if (!bb || bb->price != 100 || bb->qty != 50) return 27;
 
     return 0;
 }

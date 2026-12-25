@@ -4,6 +4,8 @@
 #include <functional>   // std::greater<>
 #include <map>
 #include <optional>
+#include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include "trading_sim/event.hpp"   // Action, Side, Event
 
@@ -14,6 +16,9 @@
 // The feed reports what the exchange already did, so nothing is matched here; events are replayed.
 //
 // Invariant: each level's total equals the sum of the orders resting there. Every change updates both.
+//
+// An event that cannot be true of this book, such as cancelling more shares than an order has, throws
+// std::runtime_error in every build and changes nothing (ADR 0028). The asserts only guard our own code.
 
 namespace trading_sim {
 
@@ -54,27 +59,30 @@ public:
     }
 
     void add(OrderId id, Side side, Price price, Qty qty){
-        assert(side == Side::Bid || side == Side::Ask);
-        assert(!orders_.contains(id));
+        if (side != Side::Bid && side != Side::Ask) reject(id, "added without a side");
+        if (qty == 0) reject(id, "added with no shares");
+        if (!orders_.try_emplace(id, RestingOrder{side, price, qty}).second) reject(id, "added twice");
         if (side == Side::Bid){
             bids_[price] += qty;
         }
         else{
             asks_[price] += qty;
         }
-        orders_[id] = {side, price, qty};
     }
 
-    // Remove `size` shares from an order, which may be only part of it. A cancel for an unknown order is
-    // counted, not fatal: when a file starts mid-session the order may predate it (ADR 0024).
+    // Remove `size` shares from an order, which may be only part of it. An unknown order is counted, not
+    // an error: when a file starts mid-session the order may predate it (ADR 0024).
     void cancel(OrderId id, Qty size){
         auto it = orders_.find(id);
         if (it == orders_.end()) {
-            ++skipped_cancel_gone_;
+            ++skipped_unknown_;
             return;
         }
         RestingOrder& o = it->second;
-        assert(o.qty >= size);
+        if (size > o.qty) {
+            reject(id, "cancel of " + std::to_string(size) + " shares, but only "
+                       + std::to_string(o.qty) + " rest");
+        }
         o.qty -= size;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
@@ -95,7 +103,11 @@ public:
     // keeps only level totals.
     void modify(OrderId id, Qty new_qty, Price new_price){
         auto it = orders_.find(id);
-        assert(it != orders_.end() && new_qty > 0);
+        if (it == orders_.end()) {
+            ++skipped_unknown_;
+            return;
+        }
+        if (new_qty == 0) reject(id, "modified to no shares");
         RestingOrder& o = it->second;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
@@ -146,8 +158,8 @@ public:
         }
     }
 
-    // Cancels for unknown orders. Zero over a complete session.
-    std::uint64_t skipped_cancel_gone() const noexcept { return skipped_cancel_gone_; }
+    // Cancels and modifies for unknown orders. Zero over a complete session.
+    std::uint64_t skipped_unknown() const noexcept { return skipped_unknown_; }
 
     void clear(){
         bids_.clear();
@@ -156,13 +168,17 @@ public:
     }
 
 private:
+    [[noreturn]] static void reject(OrderId id, const std::string& why) {
+        throw std::runtime_error("MapOrderBook: order " + std::to_string(id) + ": " + why);
+    }
+
     // Each side is sorted so that begin() is its best price.
     std::map<Price, Qty, std::greater<>> bids_;
     std::map<Price, Qty>                 asks_;
 
     std::unordered_map<OrderId, RestingOrder> orders_;
 
-    std::uint64_t skipped_cancel_gone_ = 0;
+    std::uint64_t skipped_unknown_ = 0;
 };
 
 }

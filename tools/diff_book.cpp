@@ -162,8 +162,8 @@ int main(int argc, char** argv) {
         std::printf("fast skips     : dropped_deep=%llu  cancel_gone=%llu\n",
                     static_cast<unsigned long long>(fast.dropped_deep()),
                     static_cast<unsigned long long>(fast.cancel_gone()));
-        std::printf("oracle skips   : cancel_gone=%llu\n",
-                    static_cast<unsigned long long>(oracle.skipped_cancel_gone()));
+        std::printf("oracle skips   : unknown orders=%llu\n",
+                    static_cast<unsigned long long>(oracle.skipped_unknown()));
 
         if (captured) {
             std::printf("\nfirst %llu divergence(s):\n",
