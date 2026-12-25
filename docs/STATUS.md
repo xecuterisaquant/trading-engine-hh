@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-25.
+Last updated 2026-12-26.
 
 ## 1. What is built
 
@@ -9,6 +9,7 @@ Last updated 2026-12-25.
 | Events and file format | `event.hpp`, `dbn.hpp` | Done |
 | File readers, streaming and memory-mapped | `dbn_reader.hpp`, `memory_mapped_file.hpp` | Done, fuzzed, benchmarked |
 | Reference order book | `map_order_book.hpp` | Done, matches Databento on two full sessions |
+| Queue position of a simulated order | `queue_position.hpp` | Matches a second method on four full sessions. Does not decide fills. |
 | Fast order book | `book.hpp` | Experimental, not validated |
 | Python module | `core/bindings/` | Only proves the build works |
 
@@ -16,7 +17,7 @@ Headers are in `core/include/trading_sim/`.
 
 ## 2. Current position
 
-Next is queue position for simulated orders, built on the reference book. The fast book waits until a benchmark
+Next is deciding when a simulated order fills, using its queue position. The fast book waits until a benchmark
 shows it is needed: the reference book replays a full MSFT session of 3.5 million events in about 0.7 seconds.
 
 ## 3. Known gaps
@@ -26,6 +27,8 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 - The fast book loses price levels outside its window, so `tools/diff_book` stops early on a real session.
 - Only DBN version 1 is accepted, and files must be decompressed first.
 - One stock per file.
+- How trades remove shares is assumed from Databento's Nasdaq data ([0029](decisions/0029-queue-position-by-arrival-number.md)). Other
+  feeds may differ.
 
 ## 4. Measurements
 
@@ -38,11 +41,12 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 | Parsing alone, file already in memory | 6.9 ns per event |
 | Reference book against `mbp-10`, MSFT | 1,344,890 of 1,344,890 settled rows agree |
 | Reference book against `mbp-10`, AAL | 173,944 of 173,944 settled rows agree |
+| Queue position against a second method: MSFT, AAL, CMCSA, SOFI | 9,940 simulated orders, 486,936,000 comparisons, no differences |
 
 ## 5. What comes next
 
 - [x] Make book consistency errors real errors in every build ([0028](decisions/0028-impossible-events-stop-the-replay.md))
-- [ ] Queue position for simulated orders
+- [x] Queue position for simulated orders ([0029](decisions/0029-queue-position-by-arrival-number.md))
 - [ ] Fill rules, including partial fills ([0017](decisions/0017-queue-position-aware-fills.md))
 - [ ] Order and data latency
 - [ ] Python interface: book, features, order questions, strategy runner
@@ -82,6 +86,7 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 | [0026](decisions/0026-slide-reanchor-center-the-touch.md) | Slide re-anchor policy: center the touch |  |
 | [0027](decisions/0027-golden-validation-oracle-vs-mbp10.md) | Golden-validate the map-book oracle against Databento mbp-10 |  |
 | [0028](decisions/0028-impossible-events-stop-the-replay.md) | Impossible events stop the replay |  |
+| [0029](decisions/0029-queue-position-by-arrival-number.md) | Queue position by arrival number |  |
 
 ## 7. Keeping this current
 

@@ -8,8 +8,8 @@ When you place a limit order, you join a queue. Whether you trade depends on how
 you. Price-level data hides that, so most backtests have to guess it. Order-by-order data shows every order,
 so your place among the displayed orders can be counted.
 
-**Status: early.** Reading data and rebuilding the order book work and are checked against real data. Queue
-tracking, fills, latency and the Python interface are not built yet, so you cannot run a backtest with this today.
+**Status: early.** Reading data, rebuilding the order book and tracking queue position work and are checked
+against real data. Fills, latency and the Python interface are not built yet, so you cannot run a backtest with this today.
 
 ## What works
 
@@ -17,15 +17,15 @@ tracking, fills, latency and the Python interface are not built yet, so you cann
 |---|---|
 | Reading Databento MBO files (DBN version 1) | Unit tests, a fuzz test, and a [benchmark](docs/benchmarks/baseline.md): about 53 million events per second, memory-mapped, on one desktop |
 | Rebuilding the order book | Best bid and ask, price and size, equal Databento's own `mbp-10` book at every settled moment of two full sessions: MSFT (1,344,890) and AAL (173,944), 2026-05-11 |
+| Queue position of a simulated order | Shares ahead equal a second, separate method after every event: 9,940 simulated orders on four stocks, 2026-05-11 |
 
 ## What comes next
 
-1. Queue position for simulated orders
-2. Fill rules, including partial fills
-3. Order and data latency
-4. Python: step through a day, get book features as tables, ask when an order would have filled, run a strategy
-5. A report on where a strategy breaks as latency, size and queue position change
-6. A measurement of how far price-level (L2) queue estimates are from the L3 answer
+1. Fill rules, including partial fills
+2. Order and data latency
+3. Python: step through a day, get book features as tables, ask when an order would have filled, run a strategy
+4. A report on where a strategy breaks as latency, size and queue position change
+5. A measurement of how far price-level (L2) queue estimates are from the L3 answer
 
 See [docs/STATUS.md](docs/STATUS.md) for detail and known gaps.
 
