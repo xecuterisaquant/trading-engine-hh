@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-26.
+Last updated 2026-12-28.
 
 ## 1. What is built
 
@@ -22,11 +22,11 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 
 ## 3. Known gaps
 
-- The total at one price level is a 32-bit number and is not checked for overflow.
 - Some C++ tests write fixed file names to the temp folder, so two test runs at once can fail.
 - The fast book loses price levels outside its window, so `tools/diff_book` stops early on a real session.
 - Only DBN version 1 is accepted, and files must be decompressed first.
-- One stock per file.
+- One stock per file. This is not checked: a file with two stocks is merged into one book.
+- A queue position must be discarded after a Clear event. This is not enforced.
 - How trades remove shares is assumed from Databento's Nasdaq data ([0029](decisions/0029-queue-position-by-arrival-number.md)). Other
   feeds may differ.
 

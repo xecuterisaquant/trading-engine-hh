@@ -119,5 +119,24 @@ int main() {
             if (line.us.shares_ahead() != 500) return 24;
         }
     }
+    {   // A position needs a side.
+        Line line;
+        try {
+            ts::QueuePosition us(line.book, Side::None, 1000);
+            return 27;
+        } catch (const std::invalid_argument&) {
+        }
+    }
+    {   // A modify that changes nothing keeps the order's place.
+        Line line;
+        if (line.after(event(Action::Modify, Side::Bid, 1, 1000, 300)) != 500) return 28;
+        if (line.after(event(Action::Cancel, Side::Bid, 1, 1000, 300)) != 200) return 29;
+    }
+    {   // Arrival numbers are never reused, even after a Clear.
+        Line line;
+        const auto before = line.book.next_arrival();
+        line.book.apply(event(Action::Clear, Side::None, 0, 0, 0));
+        if (line.book.next_arrival() < before) return 30;
+    }
     return 0;
 }

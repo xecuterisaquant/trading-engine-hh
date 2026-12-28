@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cassert>
 #include <functional>   // std::greater<>
+#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -22,7 +23,7 @@
 
 namespace trading_sim {
 
-// Side and price are kept because a cancel names only the order id.
+// Side and price are kept because orders are looked up by id alone.
 struct RestingOrder {
     Side  side;
     Price price;
@@ -70,6 +71,7 @@ public:
     void add(OrderId id, Side side, Price price, Qty qty){
         if (side != Side::Bid && side != Side::Ask) reject(id, "added without a side");
         if (qty == 0) reject(id, "added with no shares");
+        require_fits(id, shares_at(side, price), qty);
         if (!orders_.try_emplace(id, RestingOrder{side, price, qty, next_arrival_}).second) {
             reject(id, "added twice");
         }
@@ -123,6 +125,8 @@ public:
         }
         if (new_qty == 0) reject(id, "modified to no shares");
         RestingOrder& o = it->second;
+        const Qty own = new_price == o.price ? o.qty : 0;
+        require_fits(id, shares_at(o.side, new_price) - own, new_qty);
         const bool keeps_place = new_price == o.price && new_qty <= o.qty;
         const Removal removed{o.side, o.price, o.arrival, keeps_place ? o.qty - new_qty : o.qty};
         if (!keeps_place) o.arrival = next_arrival_++;
@@ -162,8 +166,8 @@ public:
     }
 
     // nullopt when the side is empty.
-    std::optional<TopOfBook> best(Side side){
-        assert(side == Side::Bid || side == Side::Ask);
+    std::optional<TopOfBook> best(Side side) const {
+        require_side(side);
         if (side == Side::Bid){
             if (bids_.empty()) return std::nullopt;
             auto it = bids_.begin();
@@ -178,7 +182,7 @@ public:
 
     // Total shares resting at one price; zero if there are none.
     Qty shares_at(Side side, Price price) const {
-        assert(side == Side::Bid || side == Side::Ask);
+        require_side(side);
         if (side == Side::Bid) {
             const auto level = bids_.find(price);
             return level == bids_.end() ? 0 : level->second;
@@ -202,6 +206,17 @@ public:
 private:
     [[noreturn]] static void reject(OrderId id, const std::string& why) {
         throw std::runtime_error("MapOrderBook: order " + std::to_string(id) + ": " + why);
+    }
+
+    // A level total that wrapped round would erase the level while orders still rest there.
+    static void require_fits(OrderId id, Qty resting, Qty added) {
+        if (added > std::numeric_limits<Qty>::max() - resting) reject(id, "level total too large");
+    }
+
+    static void require_side(Side side) {
+        if (side != Side::Bid && side != Side::Ask) {
+            throw std::invalid_argument("MapOrderBook: side must be Bid or Ask");
+        }
     }
 
     // Each side is sorted so that begin() is its best price.

@@ -15,6 +15,7 @@
 //
 // map_order_book.hpp is header-only; linking trading_sim_core provides the include
 // path (and event.hpp, for Side).
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -34,6 +35,16 @@ static bool rejected_unchanged(ts::MapOrderBook& book, Action action) {
         return std::string(e.what()).find("order 1:") != std::string::npos
             && bid && bid->price == 100 && bid->qty == 50
             && !book.best(ts::Side::Ask);
+    }
+}
+
+template <typename Action>
+static bool throws_invalid(Action action) {
+    try {
+        action();
+        return false;
+    } catch (const std::invalid_argument&) {
+        return true;
     }
 }
 
@@ -178,6 +189,26 @@ int main() {
     if (!rejected_unchanged(b, [&] { b.add(1, ts::Side::None, 100, 10); })) return 24;    // no side
     if (!rejected_unchanged(b, [&] { b.add(1, ts::Side::Bid, 100, 0); })) return 25;      // no shares
     b.add(1, ts::Side::Ask, 101, 10);
+
+    // --- a level total must fit in Qty: reject instead of wrapping round to a small number ---
+    constexpr ts::Qty kMax = std::numeric_limits<ts::Qty>::max();
+    ts::MapOrderBook f;
+    f.add(2, ts::Side::Bid, 100, 50);
+    if (!rejected_unchanged(f, [&] { f.add(1, ts::Side::Bid, 100, kMax - 49); })) return 28;
+    f.add(1, ts::Side::Bid, 99, 10);
+    if (!rejected_unchanged(f, [&] { f.modify(1, kMax - 49, 100); })) return 29;          // moving onto it
+    if (!rejected_unchanged(f, [&] { f.modify(1, kMax, 100); })) return 30;
+    f.modify(1, kMax - 50, 100);                                                          // exactly full is fine
+    bb = f.best(ts::Side::Bid);
+    if (!bb || bb->qty != kMax) return 31;
+    if (!throws_invalid([&] { (void)f.shares_at(ts::Side::None, 100); })) return 32;
+    if (!throws_invalid([&] { (void)f.best(ts::Side::None); })) return 33;
+
+    // Growing in place counts only the growth.
+    f.modify(1, 10, 100);
+    f.modify(2, kMax - 10, 100);
+    bb = f.best(ts::Side::Bid);
+    if (!bb || bb->qty != kMax) return 34;
 
     // --- orders we never saw: skipped and counted, not an error --------------
     ts::MapOrderBook u;

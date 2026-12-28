@@ -13,6 +13,9 @@ namespace trading_sim {
 //   QueuePosition us(book, Side::Bid, price);      // join
 //   us.update(book.apply(event));                  // for every later event
 //
+// Update existing positions before creating a new one. A new position already reflects the event the book
+// just applied, so passing it that event's removal would count it twice.
+//
 // Orders that arrived before ours are ahead, so shares they lose move us up. Anything that arrives later is
 // behind us and never matters (ADR 0029).
 //

@@ -1,14 +1,19 @@
 // check_queue <file.dbn>
 //
-// Checks QueuePosition on a real session against a second method that shares none of its logic. Simulated
-// orders join at the best bid and ask, and one cent behind each, throughout the day. For each one the second
-// method writes down every order resting at that price, then takes off whatever later cancels remove from
-// those orders. The two counts must be equal after every event. Exits non-zero on any difference.
+// Checks QueuePosition on a real session against a second method with its own bookkeeping. Simulated orders
+// join at the best bid and ask, and one cent behind each, throughout the day. For each one the second method
+// writes down every order resting at that price, then takes off whatever later cancels remove from those
+// orders. The two counts must be equal after every event. Exits non-zero on any difference, and on malformed
+// records or unknown orders, since the counts are not meaningful then.
+//
+// Both methods use the same reader and assume that only cancels remove shares (ADR 0029), so a mistake in
+// either of those would not show up here.
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <exception>
 #include <unordered_map>
+#include <utility>
 
 #include "trading_sim/dbn_reader.hpp"
 #include "trading_sim/map_order_book.hpp"
@@ -112,7 +117,11 @@ int main(int argc, char** argv) {
         std::printf("comparisons      : %llu (%llu differ)\n",
                     static_cast<unsigned long long>(comparisons),
                     static_cast<unsigned long long>(wrong));
-        const bool ok = !reader.failed() && comparisons > 0 && wrong == 0;
+        std::printf("bad input        : %llu malformed records, %llu unknown orders\n",
+                    static_cast<unsigned long long>(reader.stats().skipped_malformed),
+                    static_cast<unsigned long long>(book.skipped_unknown()));
+        const bool ok = !reader.failed() && reader.stats().skipped_malformed == 0
+                     && book.skipped_unknown() == 0 && comparisons > 0 && wrong == 0;
         std::printf("RESULT: %s\n", ok ? "PASS" : "FAIL");
         return ok ? 0 : 1;
     } catch (const std::exception& ex) {

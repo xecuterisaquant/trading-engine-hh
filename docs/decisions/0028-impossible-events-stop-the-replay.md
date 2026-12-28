@@ -40,4 +40,5 @@ the book is wrong, and then nothing after it can be trusted.
 - On four full sessions (MSFT, AAL, CMCSA and SOFI, 2026-05-11) the best bid and ask after every event are
   identical to before.
 - Replaying the MSFT session took a median of 0.71 s, against 0.67 s before (12 runs each, warm file cache).
-- Not covered: the total at one price level is 32-bit and is not checked for overflow.
+- Added 2026-12-28: an event that would push the total at one price level past 32 bits is rejected the same way.
+  This made the MSFT replay about 12% slower (median 1.20 s against 1.07 s, 5 runs each, output included).
