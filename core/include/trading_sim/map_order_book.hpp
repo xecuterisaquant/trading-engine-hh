@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cassert>
 #include <functional>   // std::greater<>
+#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -22,33 +23,41 @@
 
 namespace trading_sim {
 
-// Side and price are kept because a cancel names only the order id.
+// Side and price are kept because orders are looked up by id alone.
 struct RestingOrder {
     Side  side;
     Price price;
     Qty   qty;
+    std::uint64_t arrival;  // place in time: lower joined its price earlier
+};
+
+// Shares that left their place in a line, because of a cancel, a trade or a modify. Zero shares if none did.
+struct Removal {
+    Side  side = Side::None;
+    Price price = 0;
+    std::uint64_t arrival = 0;
+    Qty   shares = 0;
 };
 
 class MapOrderBook {
 public:
     // Fill and Trade report an execution; the paired Cancel is what removes the shares (ADR 0024).
     // No default: an unhandled new Action should fail the build.
-    void apply(const Event& e){
+    // Returns the shares that left their place in a line, for QueuePosition.
+    Removal apply(const Event& e){
         switch (e.action){
             case Action::Add:
                 add(e.order_id, e.side, e.price, e.size);
                 break;
 
             case Action::Cancel:
-                cancel(e.order_id, e.size);
-                break;
+                return cancel(e.order_id, e.size);
 
             case Action::Fill:
                 break;
 
             case Action::Modify:
-                modify(e.order_id, e.size, e.price);
-                break;
+                return modify(e.order_id, e.size, e.price);
 
             case Action::Trade:
                 break;
@@ -56,12 +65,17 @@ public:
                 clear();
                 break;
         }
+        return {};
     }
 
     void add(OrderId id, Side side, Price price, Qty qty){
         if (side != Side::Bid && side != Side::Ask) reject(id, "added without a side");
         if (qty == 0) reject(id, "added with no shares");
-        if (!orders_.try_emplace(id, RestingOrder{side, price, qty}).second) reject(id, "added twice");
+        require_fits(id, shares_at(side, price), qty);
+        if (!orders_.try_emplace(id, RestingOrder{side, price, qty, next_arrival_}).second) {
+            reject(id, "added twice");
+        }
+        ++next_arrival_;
         if (side == Side::Bid){
             bids_[price] += qty;
         }
@@ -72,17 +86,18 @@ public:
 
     // Remove `size` shares from an order, which may be only part of it. An unknown order is counted, not
     // an error: when a file starts mid-session the order may predate it (ADR 0024).
-    void cancel(OrderId id, Qty size){
+    Removal cancel(OrderId id, Qty size){
         auto it = orders_.find(id);
         if (it == orders_.end()) {
             ++skipped_unknown_;
-            return;
+            return {};
         }
         RestingOrder& o = it->second;
         if (size > o.qty) {
             reject(id, "cancel of " + std::to_string(size) + " shares, but only "
                        + std::to_string(o.qty) + " rest");
         }
+        const Removal removed{o.side, o.price, o.arrival, size};
         o.qty -= size;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
@@ -97,18 +112,24 @@ public:
             if (lvl->second == 0) asks_.erase(lvl);
         }
         if (o.qty == 0) orders_.erase(it);
+        return removed;
     }
 
-    // Set an order's price and size to new values. Queue priority (ADR 0014) does not show in a book that
-    // keeps only level totals.
-    void modify(OrderId id, Qty new_qty, Price new_price){
+    // Set an order's price and size to new values. A smaller size at the same price keeps the order's place
+    // in line; a new price or a larger size sends it to the back (ADR 0014).
+    Removal modify(OrderId id, Qty new_qty, Price new_price){
         auto it = orders_.find(id);
         if (it == orders_.end()) {
             ++skipped_unknown_;
-            return;
+            return {};
         }
         if (new_qty == 0) reject(id, "modified to no shares");
         RestingOrder& o = it->second;
+        const Qty own = new_price == o.price ? o.qty : 0;
+        require_fits(id, shares_at(o.side, new_price) - own, new_qty);
+        const bool keeps_place = new_price == o.price && new_qty <= o.qty;
+        const Removal removed{o.side, o.price, o.arrival, keeps_place ? o.qty - new_qty : o.qty};
+        if (!keeps_place) o.arrival = next_arrival_++;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
             if (new_price == o.price){
@@ -141,11 +162,12 @@ public:
                 o.qty  = new_qty;
             }
         }
+        return removed;
     }
 
     // nullopt when the side is empty.
-    std::optional<TopOfBook> best(Side side){
-        assert(side == Side::Bid || side == Side::Ask);
+    std::optional<TopOfBook> best(Side side) const {
+        require_side(side);
         if (side == Side::Bid){
             if (bids_.empty()) return std::nullopt;
             auto it = bids_.begin();
@@ -157,6 +179,20 @@ public:
             return TopOfBook{ it->first, it->second };
         }
     }
+
+    // Total shares resting at one price; zero if there are none.
+    Qty shares_at(Side side, Price price) const {
+        require_side(side);
+        if (side == Side::Bid) {
+            const auto level = bids_.find(price);
+            return level == bids_.end() ? 0 : level->second;
+        }
+        const auto level = asks_.find(price);
+        return level == asks_.end() ? 0 : level->second;
+    }
+
+    // The arrival number the next order will get. Every order now in the book has a lower one.
+    std::uint64_t next_arrival() const noexcept { return next_arrival_; }
 
     // Cancels and modifies for unknown orders. Zero over a complete session.
     std::uint64_t skipped_unknown() const noexcept { return skipped_unknown_; }
@@ -172,12 +208,24 @@ private:
         throw std::runtime_error("MapOrderBook: order " + std::to_string(id) + ": " + why);
     }
 
+    // A level total that wrapped round would erase the level while orders still rest there.
+    static void require_fits(OrderId id, Qty resting, Qty added) {
+        if (added > std::numeric_limits<Qty>::max() - resting) reject(id, "level total too large");
+    }
+
+    static void require_side(Side side) {
+        if (side != Side::Bid && side != Side::Ask) {
+            throw std::invalid_argument("MapOrderBook: side must be Bid or Ask");
+        }
+    }
+
     // Each side is sorted so that begin() is its best price.
     std::map<Price, Qty, std::greater<>> bids_;
     std::map<Price, Qty>                 asks_;
 
     std::unordered_map<OrderId, RestingOrder> orders_;
 
+    std::uint64_t next_arrival_ = 0;
     std::uint64_t skipped_unknown_ = 0;
 };
 

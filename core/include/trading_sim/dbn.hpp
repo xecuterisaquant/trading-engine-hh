@@ -22,18 +22,18 @@ static_assert(std::endian::native == std::endian::little,
 struct WireMbo {
     std::uint8_t  length;         // record length / 4  (== 14 for a 56-byte MBO)
     std::uint8_t  rtype;          // record type tag (validated, not stored in Event)
-    std::uint16_t publisher_id;   // dataset/venue id (validated, not stored)
-    std::uint32_t instrument_id;  // exchange symbol id (validated, not stored)
+    std::uint16_t publisher_id;   // dataset/venue id (not checked, not stored)
+    std::uint32_t instrument_id;  // exchange symbol id (not checked, not stored)
     std::uint64_t ts_event;       // exchange/matching-engine ts, ns since epoch
     std::uint64_t order_id;       // exchange order id
     std::int64_t  price;          // nanodollars (1e-9 USD)
     std::uint32_t size;           // shares
     std::uint8_t  flags;          // wire flag bits
-    std::uint8_t  channel_id;     // feed channel (validated, not stored)
+    std::uint8_t  channel_id;     // feed channel (not checked, not stored)
     char          action;         // 'A' 'C' 'M' 'T' 'F' 'R' — validated at convert
     char          side;           // 'B' 'A' 'N' — validated at convert
     std::uint64_t ts_recv;        // consumer receive ts, ns since epoch
-    std::int32_t  ts_in_delta;    // matching-to-send delta, ns (validated, not stored)
+    std::int32_t  ts_in_delta;    // matching-to-send delta, ns (not checked, not stored)
     std::uint32_t sequence;       // per-feed sequence number
 };
 

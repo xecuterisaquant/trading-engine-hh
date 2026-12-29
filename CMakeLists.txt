@@ -133,6 +133,10 @@ if(TRADING_SIM_BUILD_TESTS)
     add_executable(cpp_book_test tests/cpp/test_book.cpp)
     target_link_libraries(cpp_book_test PRIVATE trading_sim_core trading_sim_flags)
     add_test(NAME cpp_book_test COMMAND cpp_book_test)
+
+    add_executable(cpp_queue_position_test tests/cpp/test_queue_position.cpp)
+    target_link_libraries(cpp_queue_position_test PRIVATE trading_sim_core trading_sim_flags)
+    add_test(NAME cpp_queue_position_test COMMAND cpp_queue_position_test)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -167,6 +171,9 @@ target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
 
 add_executable(diff_book tools/diff_book.cpp)
 target_link_libraries(diff_book PRIVATE trading_sim_core trading_sim_flags)
+
+add_executable(check_queue tools/check_queue.cpp)
+target_link_libraries(check_queue PRIVATE trading_sim_core trading_sim_flags)
 
 add_executable(bench_dbn bench/bench_dbn.cpp)
 target_link_libraries(bench_dbn PRIVATE trading_sim_core trading_sim_flags)
