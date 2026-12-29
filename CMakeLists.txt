@@ -137,6 +137,10 @@ if(TRADING_SIM_BUILD_TESTS)
     add_executable(cpp_queue_position_test tests/cpp/test_queue_position.cpp)
     target_link_libraries(cpp_queue_position_test PRIVATE trading_sim_core trading_sim_flags)
     add_test(NAME cpp_queue_position_test COMMAND cpp_queue_position_test)
+
+    add_executable(cpp_simulated_order_test tests/cpp/test_simulated_order.cpp)
+    target_link_libraries(cpp_simulated_order_test PRIVATE trading_sim_core trading_sim_flags)
+    add_test(NAME cpp_simulated_order_test COMMAND cpp_simulated_order_test)
 endif()
 
 # ---------------------------------------------------------------------------

@@ -18,8 +18,8 @@ if their order arrived earlier. Nothing else changes it.
 alternative was to show each event to the position before the book saw it. Doing those two steps in the wrong order
 would give a wrong count with no error.
 
-One ordering rule remains for the caller: update existing positions before creating new ones. A new position already
-reflects the event the book just applied, so giving it that event's removal counts it twice.
+A new position already reflects every event the book has applied. Removals are numbered, and a position ignores any
+from before it joined, so the event just applied cannot be counted twice.
 
 A modify follows ADR 0014: a smaller size keeps the order's place, a larger size or a new price loses it.
 
@@ -43,7 +43,7 @@ fill itself. Check this before supporting one.
 
 - Displayed shares only. Hidden orders are not in the feed.
 - If a file starts mid-session, orders that were already resting are missing from the count.
-- After a Clear event the line no longer exists, so the position must be discarded. This is not enforced yet.
+- After a Clear event the line no longer exists, so the position must be discarded. `SimulatedOrder` closes itself.
 - `tools/check_queue` keeps its own books but shares the reader and the assumption above, so it cannot catch a
   mistake in either. The four sessions it ran on contain no modify events, so only unit tests cover those.
 - Being ahead does not always mean trading first. On 2026-05-11, 5.8% of SOFI fills, 5.0% of CMCSA, 4.7% of AAL and

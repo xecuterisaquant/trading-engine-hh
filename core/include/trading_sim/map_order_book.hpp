@@ -37,6 +37,7 @@ struct Removal {
     Price price = 0;
     std::uint64_t arrival = 0;
     Qty   shares = 0;
+    std::uint64_t number = 0;  // counts up from 1, so a position can ignore removals from before it joined
 };
 
 class MapOrderBook {
@@ -97,7 +98,7 @@ public:
             reject(id, "cancel of " + std::to_string(size) + " shares, but only "
                        + std::to_string(o.qty) + " rest");
         }
-        const Removal removed{o.side, o.price, o.arrival, size};
+        const Removal removed{o.side, o.price, o.arrival, size, ++removals_};
         o.qty -= size;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
@@ -128,7 +129,8 @@ public:
         const Qty own = new_price == o.price ? o.qty : 0;
         require_fits(id, shares_at(o.side, new_price) - own, new_qty);
         const bool keeps_place = new_price == o.price && new_qty <= o.qty;
-        const Removal removed{o.side, o.price, o.arrival, keeps_place ? o.qty - new_qty : o.qty};
+        const Removal removed{o.side, o.price, o.arrival, keeps_place ? o.qty - new_qty : o.qty,
+                              ++removals_};
         if (!keeps_place) o.arrival = next_arrival_++;
         if (o.side == Side::Bid) {
             auto lvl = bids_.find(o.price);
@@ -194,6 +196,9 @@ public:
     // The arrival number the next order will get. Every order now in the book has a lower one.
     std::uint64_t next_arrival() const noexcept { return next_arrival_; }
 
+    // The number of the latest removal.
+    std::uint64_t removals() const noexcept { return removals_; }
+
     // Cancels and modifies for unknown orders. Zero over a complete session.
     std::uint64_t skipped_unknown() const noexcept { return skipped_unknown_; }
 
@@ -226,6 +231,7 @@ private:
     std::unordered_map<OrderId, RestingOrder> orders_;
 
     std::uint64_t next_arrival_ = 0;
+    std::uint64_t removals_ = 0;
     std::uint64_t skipped_unknown_ = 0;
 };
 
