@@ -37,14 +37,14 @@ fill itself. Check this before supporting one.
 - **Keep each price's full line of orders and walk it.** It could also answer who is ahead, but it is more code and
   slower, and nothing needs that yet.
 - **Keep a set of the orders ahead for each simulated order.** Same answer, with more memory and work per simulated
-  order. `tools/check_queue` uses this as its independent second method.
+  order. `tools/check_fills` uses this as its independent second method.
 
 ## Limits
 
 - Displayed shares only. Hidden orders are not in the feed.
 - If a file starts mid-session, orders that were already resting are missing from the count.
 - After a Clear event the line no longer exists, so the position must be discarded. `SimulatedOrder` closes itself.
-- `tools/check_queue` keeps its own books but shares the reader and the assumption above, so it cannot catch a
+- `tools/check_fills` keeps its own books but shares the reader and the assumption above, so it cannot catch a
   mistake in either. The four sessions it ran on contain no modify events, so only unit tests cover those.
 - Being ahead does not always mean trading first. On 2026-05-11, 5.8% of SOFI fills, 5.0% of CMCSA, 4.7% of AAL and
   0.1% of MSFT went to an order while an older one at the same price did not trade at that moment. In most of

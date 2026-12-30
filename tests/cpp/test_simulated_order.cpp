@@ -119,9 +119,22 @@ int main() {
         ts::SimulatedOrder us(m.book, Side::Bid, 1000, 200);
         if (!is(m.trade(us, Side::Bid, 1, 1001, 50), 0, FillReason::None)) return 23;
         if (!is(m.send(us, Action::Trade, Side::Ask, 0, 1000, 50), 0, FillReason::None)) return 24;
-        if (!is(m.send(us, Action::Trade, Side::None, 0, 999, 50), 0, FillReason::None)) return 25;
+        if (!is(m.send(us, Action::Trade, Side::Bid, 0, 999, 50), 0, FillReason::None)) return 25;
         if (!is(m.send(us, Action::Add, Side::Bid, 2, 1000, 50), 0, FillReason::None)) return 26;
         if (!is(m.send(us, Action::Add, Side::Bid, 3, 999, 50), 0, FillReason::None)) return 27;
+    }
+    {   // A trade without a side was against a hidden order. At a worse price it would have reached us first.
+        Market m;
+        m.add(Side::Bid, 1, 1000, 10);
+        ts::SimulatedOrder us(m.book, Side::Bid, 1000, 200);
+        if (!is(m.send(us, Action::Trade, Side::None, 0, 999, 50), 0, FillReason::None)) return 41;  // 10 ahead
+        m.send(us, Action::Cancel, Side::Bid, 1, 1000, 10);
+        if (!is(m.send(us, Action::Trade, Side::None, 0, 1001, 50), 0, FillReason::None)) return 42;
+        if (!is(m.send(us, Action::Trade, Side::None, 0, 1000, 50), 0, FillReason::None)) return 43;
+        if (!is(m.send(us, Action::Trade, Side::None, 0, 999, 50), 50, FillReason::ThroughOurPrice)) return 44;
+        ts::SimulatedOrder ask(m.book, Side::Ask, 1005, 200);
+        if (!is(m.send(ask, Action::Trade, Side::None, 0, 1004, 50), 0, FillReason::None)) return 45;
+        if (!is(m.send(ask, Action::Trade, Side::None, 0, 1006, 50), 50, FillReason::ThroughOurPrice)) return 46;
     }
     {   // A Clear wipes the line we were in, so the order ends with its shares unfilled.
         Market m;
