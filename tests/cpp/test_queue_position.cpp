@@ -1,5 +1,5 @@
 // Queue position: shares ahead of a simulated order (queue_position.hpp). Hand-worked examples;
-// tools/check_queue compares the same count with a separate method on real data.
+// tools/check_fills compares the same count with a separate method on real data.
 #include <stdexcept>
 
 #include "trading_sim/map_order_book.hpp"

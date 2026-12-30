@@ -176,8 +176,8 @@ target_link_libraries(dump_bbo PRIVATE trading_sim_core trading_sim_flags)
 add_executable(diff_book tools/diff_book.cpp)
 target_link_libraries(diff_book PRIVATE trading_sim_core trading_sim_flags)
 
-add_executable(check_queue tools/check_queue.cpp)
-target_link_libraries(check_queue PRIVATE trading_sim_core trading_sim_flags)
+add_executable(check_fills tools/check_fills.cpp)
+target_link_libraries(check_fills PRIVATE trading_sim_core trading_sim_flags)
 
 add_executable(bench_dbn bench/bench_dbn.cpp)
 target_link_libraries(bench_dbn PRIVATE trading_sim_core trading_sim_flags)
