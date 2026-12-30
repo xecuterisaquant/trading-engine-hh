@@ -74,7 +74,8 @@ private:
             if (event.price == price_) return FillReason::AtOurPrice;
             if (is_worse(event.price)) return FillReason::ThroughOurPrice;
         }
-        // A Trade without a side was against a hidden order. Someone accepted a worse price than ours.
+        // A Trade without a side was against a hidden order, or is the total of an auction (a limit in ADR 0030).
+        // Either way, someone accepted a worse price than ours.
         if (event.action == Action::Trade && event.side == Side::None && is_worse(event.price)) {
             return FillReason::ThroughOurPrice;
         }

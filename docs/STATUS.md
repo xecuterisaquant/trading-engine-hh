@@ -26,6 +26,8 @@ shows it is needed: the reference book replays a full MSFT session of 3.5 millio
 - Some C++ tests write fixed file names to the temp folder, so two test runs at once can fail.
 - The fast book loses price levels outside its window, so `tools/diff_book` stops early on a real session.
 - Only DBN version 1 is accepted, and files must be decompressed first.
+- Auctions are not modelled, and their shares can fill a simulated order twice (ADR 0030).
+- `check_fills` does not notice a file that was cut short.
 - If a file starts mid-session, resting orders are missing from the queue count, so simulated orders fill too early.
 - One stock per file. This is not checked: a file with two stocks is merged into one book.
 - A `QueuePosition` used on its own must be discarded after a Clear event. This is not enforced; `SimulatedOrder` does it.

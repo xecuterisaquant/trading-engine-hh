@@ -61,7 +61,12 @@ With enough time, almost the same orders fill either way. Over a short time rule
   while displayed orders are waiting at that price, so it does not show that we would have traded.
 - **Orders do not know about each other.** Two simulated orders can each take the same real shares.
 - **A seller who cancels and adds the same order again fills us again** under rule 3.
-- **Auctions are not modelled.** Their fills carry one price for every order, so the reason given can be wrong.
+- **Auctions are not modelled.** Do not trust fills in the opening or closing auction. Each auction is reported as one
+  large trade without a side, which rule 2 takes for a hidden trade. At the close, displayed orders can also get their
+  own fills, and the large trade appears to include them, so the same shares can fill us twice. The reason given can be
+  wrong too.
+- **Rule 2 is less certain for hidden orders.** The feed does not say which side was hidden or why it traded at that
+  price. Some hidden orders follow the best prices, so with our order in the market they might have traded elsewhere.
 - **A real order that moves to our price with a modify event does not trigger rule 3.** The Nasdaq files checked have
   no modify events.
 - **No latency yet.** The order joins the line as soon as it is created.

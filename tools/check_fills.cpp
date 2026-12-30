@@ -4,16 +4,19 @@
 // Simulated orders join at the best bid and ask, and one cent behind each, throughout the day. For each one the
 // second method writes down every order ahead of it, takes off what later cancels remove, and applies the fill
 // rules of ADR 0030 itself. The shares ahead and every fill must be equal. Exits non-zero on any difference, and
-// on malformed records or unknown orders, since the counts are not meaningful then.
+// on skipped records or unknown orders, since the counts are not meaningful then. A file that was cut short is not
+// detected: the reader takes a partial last record as the end.
 //
 // Both methods use the same reader and the same rules and assume that only cancels remove shares (ADR 0029), so
 // a mistake in any of those would not show up here.
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <deque>
 #include <exception>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 
@@ -83,16 +86,23 @@ struct Simulated {
     std::uint64_t      ends;
 };
 
+// The whole text must be a number above zero. Anything else would follow the orders for almost no events and pass.
+static bool parse_follow(std::string_view text, std::uint64_t& follow) {
+    const char* end = text.data() + text.size();
+    const auto [stop, error] = std::from_chars(text.data(), end, follow);
+    return error == std::errc{} && stop == end && follow > 0;
+}
+
 static void print(const char* label, std::uint64_t value) {
     std::printf("%-34s: %llu\n", label, static_cast<unsigned long long>(value));
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2 || argc > 3) {
+    std::uint64_t follow = kDefaultFollow;
+    if (argc < 2 || argc > 3 || (argc == 3 && !parse_follow(argv[2], follow))) {
         std::fprintf(stderr, "usage: %s <file.dbn> [events_to_follow]\n", argv[0]);
         return 2;
     }
-    const std::uint64_t follow = argc == 3 ? std::strtoull(argv[2], nullptr, 10) : kDefaultFollow;
     try {
         ts::MmapDbnReader reader(argv[1]);
         ts::MapOrderBook book;
@@ -171,6 +181,7 @@ int main(int argc, char** argv) {
         print("comparisons", comparisons);
         print("differences", wrong);
         print("malformed records", reader.stats().skipped_malformed);
+        print("records of other types", reader.stats().skipped_non_mbo);
         print("unknown orders", book.skipped_unknown());
         print("shares filled at our price", filled_shares[static_cast<int>(ts::FillReason::AtOurPrice)]);
         print("shares filled through our price", filled_shares[static_cast<int>(ts::FillReason::ThroughOurPrice)]);
@@ -179,7 +190,8 @@ int main(int argc, char** argv) {
         print("  filled completely", full);
         print("  filled without resting orders", full_without_resting);
 
-        const bool ok = !reader.failed() && reader.stats().skipped_malformed == 0 && book.skipped_unknown() == 0
+        const bool ok = !reader.failed() && reader.stats().skipped_malformed == 0
+                     && reader.stats().skipped_non_mbo == 0 && book.skipped_unknown() == 0
                      && comparisons > 0 && wrong == 0;
         std::printf("RESULT: %s\n", ok ? "PASS" : "FAIL");
         return ok ? 0 : 1;

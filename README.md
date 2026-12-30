@@ -9,7 +9,7 @@ you. Price-level data hides that, so most backtests have to guess it. Order-by-o
 so your place among the displayed orders can be counted.
 
 **Status: early.** Reading data, rebuilding the order book, tracking queue position and filling simulated orders
-work in C++ and are checked against real data. Latency and the Python interface are not built yet, so you cannot run
+work in C++ and are tested on real data. Latency and the Python interface are not built yet, so you cannot run
 a full backtest with this today.
 
 ## What works
