@@ -41,14 +41,27 @@ would have traded.
 
 ## What rule 3 changes
 
-Measured on 2026-05-11 with orders of 100 and 1,000 shares joining at or one cent behind the best price, each followed
-for 50,000 events. Rule 3 supplied 25% of the filled shares on AAL, 35% on CMCSA, 37% on SOFI and 54% on MSFT. Without
-it, almost the same orders still filled completely in that time: AAL 429 against 431, CMCSA 635 against 641, SOFI 1,263
-against 1,272, MSFT 5,750 against 5,968. So over this window it mostly decides when an order fills, not whether.
+Measured on 2026-05-11. Every 2,000 events, 1,000 shares joined the best bid and ask, and 100 shares joined one cent
+behind each. The table counts orders that filled completely, with rule 3 and without it.
+
+| Stock | Within 2,000 events | Of | Within 50,000 events | Of |
+|---|---|---|---|---|
+| AAL | 272 / 254 | 584 | 431 / 429 | 488 |
+| CMCSA | 469 / 432 | 808 | 641 / 635 | 712 |
+| SOFI | 800 / 742 | 1,496 | 1,272 / 1,263 | 1,400 |
+| MSFT | 2,919 / 1,868 | 7,036 | 5,968 / 5,750 | 6,940 |
+
+With enough time, almost the same orders fill either way. Over a short time rule 3 matters, and on MSFT it matters a
+lot: 56% more orders filled. Results that depend on fast fills must be shown with and without it.
 
 ## Limits
 
-- Trades against hidden orders are not used. They have no side in the feed, and most happen between the best bid and ask.
-- A real order that moves to our price with a modify event does not trigger rule 3. The Nasdaq files checked have none.
-- No latency yet: the order joins the line as soon as it is created.
-- After a Clear event the order closes with its remaining shares unfilled.
+- **Trades against hidden orders are not used.** The feed gives them no side. One at a worse price than ours would
+  still have reached us first, so leaving them out misses some fills, mostly on MSFT.
+- **Orders do not know about each other.** Two simulated orders can each take the same real shares.
+- **A seller who cancels and adds the same order again fills us again** under rule 3.
+- **Auctions are not modelled.** Their fills carry one price for every order, so the reason given can be wrong.
+- **A real order that moves to our price with a modify event does not trigger rule 3.** The Nasdaq files checked have
+  no modify events.
+- **No latency yet.** The order joins the line as soon as it is created.
+- **After a Clear event** the order closes with its remaining shares unfilled.

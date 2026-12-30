@@ -18,7 +18,7 @@ if their order arrived earlier. Nothing else changes it.
 alternative was to show each event to the position before the book saw it. Doing those two steps in the wrong order
 would give a wrong count with no error.
 
-A new position already reflects every event the book has applied. Removals are numbered, and a position ignores any
+A new position already reflects every event the book has applied. Events are numbered, and a position ignores any
 from before it joined, so the event just applied cannot be counted twice.
 
 A modify follows ADR 0014: a smaller size keeps the order's place, a larger size or a new price loses it.
@@ -47,6 +47,8 @@ fill itself. Check this before supporting one.
 - `tools/check_queue` keeps its own books but shares the reader and the assumption above, so it cannot catch a
   mistake in either. The four sessions it ran on contain no modify events, so only unit tests cover those.
 - Being ahead does not always mean trading first. On 2026-05-11, 5.8% of SOFI fills, 5.0% of CMCSA, 4.7% of AAL and
-  0.1% of MSFT went to an order while an older one at the same price did not trade at that moment. The cause is
-  not known. The count is still right, but fill rules must not assume strict order.
+  0.1% of MSFT went to an order while an older one at the same price did not trade at that moment. In most of
+  these (all but 2 of 1,733 on SOFI) the order traded one cent away from the price it was displayed at, nearly always
+  a better one. That would fit orders Nasdaq displays one cent worse than their real price, but this is not confirmed.
+  The count is still right, but fill rules must not assume strict order.
 - This counts the shares ahead. It does not decide when the simulated order fills.

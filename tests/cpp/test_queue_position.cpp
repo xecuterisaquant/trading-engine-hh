@@ -83,7 +83,7 @@ int main() {
         ts::QueuePosition us(book, Side::Bid, 1000);
         us.update(book.apply(event(Action::Cancel, Side::Bid, 1, 999, 70)));
         if (us.shares_ahead() != 100) return 25;
-        us.update({Side::Ask, 1000, 0, 80, book.removals() + 1});
+        us.update({Side::Ask, 1000, 0, 80, book.events() + 1});
         if (us.shares_ahead() != 100) return 26;
     }
     {   // Alone at a new price, nobody is ahead, and later orders stay behind.
@@ -113,7 +113,7 @@ int main() {
     {   // More removed from ahead of us than was there: the caller mixed up books. Never wrap around.
         Line line;
         try {
-            line.us.update({Side::Bid, 1000, 0, 501, 1});
+            line.us.update({Side::Bid, 1000, 0, 501, line.book.events() + 1});
             return 23;
         } catch (const std::logic_error&) {
             if (line.us.shares_ahead() != 500) return 24;

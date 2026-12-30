@@ -12,7 +12,7 @@ namespace trading_sim {
 
 enum class FillReason : std::uint8_t {
     None,
-    AtOurPrice,       // a trade hit an order behind us in line
+    AtOurPrice,       // a trade happened at our price with nobody ahead of us
     ThroughOurPrice,  // a trade happened at a worse price, so it would have reached us first
     RestingOpposite,  // an opposite order came to rest at our price or better; less certain (ADR 0030)
 };
@@ -27,9 +27,12 @@ struct SimulatedFill {
 //   SimulatedOrder order(book, Side::Bid, price, 200);            // join the back of the line
 //   SimulatedFill fill = order.update(event, book.apply(event));  // for every later event
 //
-// It fills only when nobody is ahead of it, and never for more shares than really traded or arrived.
+// It fills only when nobody is ahead of it, and one event never fills it for more shares than that event had.
 // The real events are not changed, so nobody reacts to our order and the shares we take also trade in the
-// real data (ADR 0030).
+// real data. Orders do not know about each other: two of them can each take the same real shares (ADR 0030).
+//
+// One incoming order can cause several events. Join after the last of them (flags & 128), or the rest of a trade
+// that was already under way will fill us.
 class SimulatedOrder {
 public:
     SimulatedOrder(const MapOrderBook& book, Side side, Price price, Qty size)
@@ -43,8 +46,11 @@ public:
 
     // Pass every event the book applies, with the removal it returned.
     SimulatedFill update(const Event& event, const Removal& removal) {
-        if (event.action == Action::Clear) open_ = false;
-        if (!open_) return {};
+        if (!open_ || line_.is_before_join(removal)) return {};
+        if (event.action == Action::Clear) {
+            open_ = false;
+            return {};
+        }
         line_.update(removal);
         const FillReason reason = reason_to_fill(event);
         if (reason == FillReason::None) return {};

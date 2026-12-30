@@ -130,6 +130,30 @@ int main() {
         if (us.open() || us.remaining() != 200) return 28;
         if (!is(m.send(us, Action::Add, Side::Ask, 1, 1000, 80), 0, FillReason::None)) return 29;
     }
+    {   // Events from before we joined cannot fill us, even if they are passed in afterwards.
+        Market m;
+        m.add(Side::Bid, 1, 999, 100);
+        const ts::Event trade = Market::event(Action::Fill, Side::Bid, 1, 999, 100);
+        const ts::Removal removal = m.apply(trade);
+        ts::SimulatedOrder us(m.book, Side::Bid, 1000, 200);
+        if (!is(us.update(trade, removal), 0, FillReason::None)) return 36;
+        if (!is(m.send(us, Action::Fill, Side::Bid, 1, 999, 100), 100, FillReason::ThroughOurPrice)) return 37;
+    }
+    {   // Orders are independent: both of ours take the same 50 real shares (ADR 0030).
+        Market m;
+        ts::SimulatedOrder first(m.book, Side::Bid, 1000, 50);
+        ts::SimulatedOrder second(m.book, Side::Bid, 1000, 50);
+        const ts::Event sell = Market::event(Action::Add, Side::Ask, 1, 1000, 50);
+        const ts::Removal removal = m.apply(sell);
+        if (!is(first.update(sell, removal), 50, FillReason::RestingOpposite)) return 38;
+        if (!is(second.update(sell, removal), 50, FillReason::RestingOpposite)) return 39;
+    }
+    {   // An opposite order that moves to our price with a modify is ignored (a stated limit).
+        Market m;
+        m.add(Side::Ask, 1, 1001, 80);
+        ts::SimulatedOrder us(m.book, Side::Bid, 1000, 200);
+        if (!is(m.send(us, Action::Modify, Side::Ask, 1, 1000, 80), 0, FillReason::None)) return 40;
+    }
     {   // Only passive orders with a side and a size.
         Market m;
         m.add(Side::Bid, 1, 1000, 100);
